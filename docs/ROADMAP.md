@@ -136,6 +136,13 @@ Design: [DESIGN §7](DESIGN.md#7-data-model), [§12](DESIGN.md#12-external-integ
 
   The main recommendation is to import a longer history before P2.1. EVALUATION §2.2 and DESIGN §8.1 note the consequences.
 
+  *Updated 2026-11-29:* import run #3 brought in 20,000 issues (2022–2026) and 1,636 comments on 722 duplicates. DATA.md now describes that snapshot, with the precedence rule applied:
+  - 4,705 usable issues (INVALID 1,594, ENHANCEMENT 1,104, BUG 985, DOCUMENTATION 563, QUESTION 459);
+  - **207 valid duplicate pairs** from comment rule 1;
+  - a train pool of about 4,200 issues.
+
+  Still open for Phase 2: QUESTION almost disappears after 2024 (7 in 2026), and `needsInfo` still has no label data.
+
 ## Phase 2: Ground truth and evaluation dataset (10–14 h)
 
 Design: [EVALUATION](EVALUATION.md)
