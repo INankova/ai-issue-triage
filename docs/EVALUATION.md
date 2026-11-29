@@ -34,7 +34,9 @@ The data is split **by time** to avoid leakage and to imitate real use: we train
 
 Target test mix (adjust to the real distribution found in P1.7): BUG 80 · ENHANCEMENT 70 · DOCUMENTATION 50 · QUESTION 50 · INVALID 50.
 
-**P1.7 finding** ([DATA](DATA.md)): the 5,000-issue snapshot has 916 usable issues. With precedence applied, that is BUG 247, INVALID 249, ENHANCEMENT 243, DOCUMENTATION 149 and only 28 QUESTION. The newest 300 contain just 2 questions, so QUESTION can't reach 50. Import a longer history before P2.3, then set the final mix from the real counts. If QUESTION stays rare, report it separately with its confidence interval.
+**P1.7 finding** ([DATA](DATA.md), 20,000 issues from 2022–2026): 4,705 usable issues. With precedence applied, that is INVALID 1,594, ENHANCEMENT 1,104, BUG 985, DOCUMENTATION 563 and QUESTION 459.
+
+QUESTION is not rare overall, but it **almost disappears after 2024**: 115–144 a year until 2024, then 53 in 2025 and 7 in 2026. The newest 300 usable issues hold only 5. A test set made only of the newest issues therefore can't measure QUESTION. P2.3 has to choose: keep the newest issues for the other four classes and measure QUESTION on an older window, or widen the test window and report QUESTION's small sample with its confidence interval.
 
 > Iterating on the test set is overfitting by another name. If a prompt was tuned while looking at test results, those results no longer count.
 
@@ -52,10 +54,10 @@ Extraction rules, applied to issues labelled `status: duplicate` or closed with 
 
 **Observed so far (2026-11-26 sample):** references often point to pull requests ("Duplicates PR #…") or to external projects (a Paketo buildpack issue). Expect a few hundred usable pairs. If there are fewer than 100, add a hand-verified set or a second repository (stretch goal S6).
 
-**After the first import (P1.6, 2026-11-28):**
-- Only **140 of the 5,000 imported issues** are marked as duplicates, with 259 comments between them, so expect fewer pairs than first thought.
-- Rule 3 currently has no data. GitHub hides `cross-referenced` events from our fine-grained token (see ROADMAP P1.6), so P2.4 starts with rules 1 and 2.
-- If that gives too few pairs, the options are: a classic token without scopes, which sees the events; importing more issues; or S6.
+**After importing 20,000 issues (2026-11-29):**
+- 722 issues are marked as duplicates, with 1,636 comments between them.
+- Rule 1 alone gives **207 valid pairs** from 204 duplicates ([DATA §9](DATA.md#9-duplicates)), above the 100 needed.
+- Rule 3 currently has no data. GitHub hides `cross-referenced` events from our fine-grained token (see ROADMAP P1.6), so P2.4 starts with rules 1 and 2. A classic token without scopes would see the events if more pairs are needed.
 
 ### 2.4 Adversarial set
 

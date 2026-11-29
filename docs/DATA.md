@@ -4,36 +4,39 @@ What the imported issues look like, measured before any evaluation dataset is bu
 
 | | |
 |---|---|
-| **Snapshot** | Import run #2, 2026-11-28 |
-| **Data** | The 5,000 most recently created issues of [spring-projects/spring-boot](https://github.com/spring-projects/spring-boot): #46734–#52970, created 2025-08-08 to 2026-11-27 |
-| **Not imported** | 1,112 pull requests (6,112 entries seen) |
-| **Reproduce** | Run the queries below against the local database (`docker exec -it ai-issue-triage-postgres-1 psql -U triage -d triage`). Numbers move a little whenever the import runs again. |
+| **Snapshot** | Import run #3, 2026-11-29 |
+| **Data** | The 20,000 most recently created issues of [spring-projects/spring-boot](https://github.com/spring-projects/spring-boot): #29433–#52983, created 2022-01-16 to 2026-11-28 |
+| **Not imported** | 3,077 pull requests (23,077 entries seen) |
+| **Comments** | 1,636 comments on the 722 issues marked as duplicates (P1.6) |
+| **Reproduce** | Import with `--limit=20000` (README), then run the queries below against the local database (`docker exec -it ai-issue-triage-postgres-1 psql -U triage -d triage`). Numbers move a little whenever the import runs again. |
 
 This report holds counts only, no issue text ([CLAUDE.md](../CLAUDE.md)).
 
+*History:* the first version (2026-11-28) measured only the 5,000 newest issues. That window was too short: 28 questions, 20 duplicate pairs and a train pool of 398 issues. Its main recommendation was this longer import.
+
 ## Key findings
 
-1. **Only 18% of the issues are usable for classification.** 898 of 5,000 have no excluded label and exactly one category. Three labels exclude most issues: `type: dependency-upgrade` (33%), `status: forward-port` (29%) and `type: task` (24%).
-2. **The four main categories are balanced; QUESTION is rare.** Among usable issues there are 247 BUG, 247 INVALID, 243 ENHANCEMENT and 149 DOCUMENTATION issues. QUESTION (`for: stackoverflow`) appears on only **28 issues** in total, and only 2 fall in the most recent 300 usable issues. The planned test mix of 50 questions (EVALUATION §2.2) is impossible with this data.
-3. **The `needsInfo` proxy has no data.** `status: waiting-for-feedback` (DESIGN §8.1) appears on **0** issues. Maintainers remove it once feedback arrives, so the current labels can't serve as ground truth. Only the label history (timeline `labeled` and `unlabeled` events) still shows it.
-4. **There will be few duplicate pairs.** 140 issues are marked as duplicates. Comments on 43 of them name an original ("duplicate of #N" or an issue link), but only **20** of those originals are in our database and older than the duplicate. That is far below the 100 pairs EVALUATION §2.3 asks for. Of the 46 references found, 21 point to issues older than our window, so a longer import would recover most of them.
-5. **No issue has a bot author.** The dependency-upgrade issues are opened by team members, not by a GitHub App. The exclusion therefore has to work through labels; the bot filter alone excludes nothing here.
-6. **Category conflicts are rare and follow one pattern.** Only 18 kept issues have two categories: 16 are QUESTION + INVALID (most likely questions redirected to Stack Overflow and also marked invalid) and 2 are DOCUMENTATION + INVALID. The precedence rule QUESTION > INVALID > DOCUMENTATION handles both.
-7. **Bodies vary a lot in length.** The median usable BUG body is about 700 characters, but QUESTION bodies have a median of about 2,800 and a 90th percentile of about 17,700 characters. The prompt will need to truncate long bodies (P3.2); at roughly 4 characters per token, 4,000 characters is about 1,000 tokens.
-8. **Recent months have fewer usable issues.** About 100 a month in autumn 2025 drop to about 25 a month in 2026. The newest 300 usable issues therefore stretch over 8.5 months (2026-03-13 to 2026-11-26).
+1. **About a quarter of the issues are usable for classification.** 4,705 of 20,000 have no excluded label and a category. Three labels exclude most issues: `type: dependency-upgrade` (30%), `status: forward-port` (24%) and `type: task` (22%).
+2. **The classes are imbalanced.** INVALID 1,594 (34%) · ENHANCEMENT 1,104 (23%) · BUG 985 (21%) · DOCUMENTATION 563 (12%) · QUESTION 459 (10%). Accuracy alone would flatter a model that favours INVALID, so macro-F1 stays the main metric (EVALUATION §3.1).
+3. **QUESTION almost disappears after 2024.** Maintainers labelled 115–144 issues a year `for: stackoverflow` from 2022 to 2024, then 53 in 2025 and 7 in 2026. The newest 300 usable issues hold only 5 questions. A test set built purely from the newest issues can't measure QUESTION. This is a shift over time, not a lack of data, and P2.3 has to design around it.
+4. **The `needsInfo` proxy has no data.** `status: waiting-for-feedback` (DESIGN §8.1) appears on **0** of 20,000 issues, because maintainers remove it once feedback arrives. Only the label history (timeline events) still shows it.
+5. **There are enough duplicate pairs.** 722 issues are marked as duplicates. Comment rule 1 ("duplicate of #N" or an issue link) gives **207 valid pairs** from 204 duplicates: the original is in the database and older. That is above the 100 EVALUATION §2.3 asks for, before rule 2 or timeline cross-references.
+6. **No issue has a bot author.** Team members open the dependency-upgrade issues, so the exclusion has to work through labels.
+7. **Category conflicts follow one pattern.** 330 kept issues have two categories. 322 of them are QUESTION + INVALID, most likely questions redirected to Stack Overflow and also marked invalid. The rest are 6 BUG + INVALID and 2 DOCUMENTATION + INVALID. The precedence rule QUESTION > INVALID > DOCUMENTATION > BUG > ENHANCEMENT settles all of them. Without it, most questions would be lost.
+8. **Long bodies need truncating.** Usable bodies have a median of 440 (DOCUMENTATION) to 1,460 characters (INVALID). 590 usable issues (13%) are longer than 4,000 characters, about 1,000 tokens at 4 characters per token. The prompt will need a cap (P3.2), and CPU latency grows with input length (P0.10).
+9. **Recent issues are fewer and still settling.** About 950–1,200 usable issues a year in 2022–2025 drop to 461 in the first eleven months of 2026, and 26 issues are still waiting for triage. The newest 300 usable issues stretch over eight months (2026-03-13 to 2026-11-26).
 
 ## Consequences for Phase 2
 
 | Step | What to do |
 |---|---|
-| Before P2.1 | **Import a longer history**, for example `--limit=20000` (about 250 requests and 5 minutes). That gives more QUESTION and DOCUMENTATION issues, a larger train pool, and puts more duplicate originals in the database. Then re-run this report. |
-| P2.1 | Keep the precedence QUESTION > INVALID > DOCUMENTATION > BUG > ENHANCEMENT; the data confirms the only conflicts it needs to settle. Leave issues with no category out (422 kept issues, mostly `status: declined`, `status: duplicate`, no labels, `for: external-project`). Decide whether `needsInfo` stays in v1 (then it needs label history from timelines) or moves to a later version. |
-| P2.3 | Set the test mix from the real distribution instead of the planned one. If QUESTION stays rare, report its numbers separately with a confidence interval instead of padding it, or drop it from the macro average. |
-| P2.4 | Expect about 20 pairs from comment rule 1 on this snapshot. Add the longer history first, then rule 2 (maintainer `#N` references), then decide on a classic token for cross-references (ROADMAP P1.6). |
+| P2.1 | Implement the precedence QUESTION > INVALID > DOCUMENTATION > BUG > ENHANCEMENT; the data confirms it is needed (330 conflicts). Leave issues without a category out (2,148 kept issues, mostly `status: duplicate`, `status: declined`, `for: external-project`, no labels). Decide whether `needsInfo` stays in v1 (then it needs label history from timelines) or moves to a later version. |
+| P2.3 | Decide how the test set handles the QUESTION shift. Options: report QUESTION separately on an older window and keep the newest issues for the other four classes; or take the test set from the last 12–18 months with every question in that period and state the small sample with its confidence interval. Stratify by class either way, because INVALID alone is a third of the data. |
+| P2.4 | Start from the 207 rule-1 pairs and hand-check a sample of 30 for precision. Rule 2 and a classic token for cross-references (ROADMAP P1.6) are optional extras now. |
 
 ## Method
 
-Every query uses one view, which applies the label mapping of DESIGN §8.1 and the exclusion rules of EVALUATION §2.1. A **kept** issue has no bot author and no excluded label. A **usable** issue is kept and has exactly one category.
+Every query uses two views. `labelled` applies the label mapping and the precedence of DESIGN §8.1 and the exclusion rules of EVALUATION §2.1. `usable` keeps issues with no bot author, no excluded label and a category. A **kept** issue passes the exclusions but may have no category.
 
 ```sql
 CREATE TEMP VIEW labelled AS
@@ -44,17 +47,27 @@ SELECT i.*,
            CASE WHEN i.labels && ARRAY['type: documentation', 'type: wiki-documentation'] THEN 'DOCUMENTATION' END,
            CASE WHEN 'for: stackoverflow' = ANY (i.labels) THEN 'QUESTION' END,
            CASE WHEN 'status: invalid' = ANY (i.labels) THEN 'INVALID' END
-       ], NULL) AS categories,
+       ], NULL) AS categories,                                  -- every category an issue's labels point to
+       CASE WHEN 'for: stackoverflow' = ANY (i.labels) THEN 'QUESTION'
+            WHEN 'status: invalid' = ANY (i.labels) THEN 'INVALID'
+            WHEN i.labels && ARRAY['type: documentation', 'type: wiki-documentation'] THEN 'DOCUMENTATION'
+            WHEN i.labels && ARRAY['type: bug', 'type: regression'] THEN 'BUG'
+            WHEN 'type: enhancement' = ANY (i.labels) THEN 'ENHANCEMENT'
+       END AS category,                                         -- the one that wins by precedence
        i.labels && ARRAY['type: task', 'type: dependency-upgrade', 'type: epic',
                          'status: forward-port', 'status: back-port'] AS has_excluded_label
 FROM issue i
 WHERE i.repo = 'spring-projects/spring-boot';
+
+CREATE TEMP VIEW usable AS
+SELECT * FROM labelled WHERE NOT author_is_bot AND NOT has_excluded_label AND category IS NOT NULL;
 ```
 
 ## 1. Overview
 
 ```sql
-SELECT count(*) AS issues, min(created_at)::date AS first_created, max(created_at)::date AS last_created,
+SELECT count(*) AS issues, min(number) AS lowest_number, max(number) AS highest_number,
+       min(created_at)::date AS first_created, max(created_at)::date AS last_created,
        count(*) FILTER (WHERE state = 'OPEN') AS open, count(*) FILTER (WHERE state = 'CLOSED') AS closed
 FROM labelled;
 
@@ -62,82 +75,82 @@ SELECT coalesce(state_reason, '(none)') AS state_reason, count(*) AS issues
 FROM labelled WHERE state = 'CLOSED' GROUP BY 1 ORDER BY 2 DESC;
 ```
 
-| Issues | First created | Last created | Open | Closed |
-|---:|---|---|---:|---:|
-| 5,000 | 2025-08-08 | 2026-11-27 | 129 | 4,871 |
+| Issues | Numbers | First created | Last created | Open | Closed |
+|---:|---|---|---|---:|---:|
+| 20,000 | #29433–#52983 | 2022-01-16 | 2026-11-28 | 279 | 19,721 |
 
 | State reason (closed) | Issues |
 |---|---:|
-| completed | 4,085 |
-| not_planned | 683 |
-| duplicate | 103 |
+| completed | 15,441 |
+| not_planned | 4,102 |
+| duplicate | 178 |
 
-Almost everything is closed, so the final labels are mostly in place. The 26 issues still `status: waiting-for-triage` are all open; the oldest is from 2026-03-11.
+Almost everything is closed, so the final labels are in place. The 26 issues still `status: waiting-for-triage` are all open; the oldest is from 2026-03-11.
 
 ## 2. Labels
 
 ```sql
 SELECT label, count(*) AS issues, round(100.0 * count(*) / (SELECT count(*) FROM labelled), 1) AS percent
-FROM labelled, unnest(labels) AS label
-GROUP BY label ORDER BY issues DESC, label;
+FROM labelled, unnest(labels) AS label GROUP BY label ORDER BY issues DESC, label;
 
 SELECT cardinality(labels) AS labels, count(*) AS issues FROM labelled GROUP BY 1 ORDER BY 1;
 ```
 
 | Label | Issues | % |
 |---|---:|---:|
-| type: dependency-upgrade | 1,664 | 33.3 |
-| status: forward-port | 1,446 | 28.9 |
-| status: team-only | 1,206 | 24.1 |
-| type: task | 1,199 | 24.0 |
-| type: bug | 701 | 14.0 |
-| type: documentation | 380 | 7.6 |
-| status: superseded | 373 | 7.5 |
-| status: invalid | 268 | 5.4 |
-| type: enhancement | 247 | 4.9 |
-| status: declined | 152 | 3.0 |
-| for: external-project | 139 | 2.8 |
-| status: duplicate | 119 | 2.4 |
-| type: regression | 76 | 1.5 |
-| type: wiki-documentation | 31 | 0.6 |
-| for: stackoverflow | 28 | 0.6 |
-| status: pending-design-work | 28 | 0.6 |
-| status: waiting-for-triage | 26 | 0.5 |
-| theme: grpc | 25 | 0.5 |
-| for: upgrade-attention | 18 | 0.4 |
-| status: feedback-provided | 13 | 0.3 |
-| status: blocked | 11 | 0.2 |
-| 13 rarer labels | 1–5 each | ≤ 0.1 |
+| type: dependency-upgrade | 6,095 | 30.5 |
+| status: forward-port | 4,792 | 24.0 |
+| type: task | 4,454 | 22.3 |
+| type: bug | 2,148 | 10.7 |
+| status: invalid | 1,927 | 9.6 |
+| type: documentation | 1,556 | 7.8 |
+| status: team-only | 1,222 | 6.1 |
+| status: superseded | 1,221 | 6.1 |
+| type: enhancement | 1,122 | 5.6 |
+| for: external-project | 992 | 5.0 |
+| status: declined | 715 | 3.6 |
+| status: duplicate | 695 | 3.5 |
+| for: stackoverflow | 459 | 2.3 |
+| type: regression | 322 | 1.6 |
+| theme: aot | 145 | 0.7 |
+| theme: modularization | 122 | 0.6 |
+| theme: observability | 108 | 0.5 |
+| status: pending-design-work | 102 | 0.5 |
+| type: wiki-documentation | 93 | 0.5 |
+| for: upgrade-attention | 73 | 0.4 |
+| 22 rarer labels | 49 or fewer each | ≤ 0.2 |
 
-Most issues carry one or two labels: 71 have none, 1,766 have one, 3,074 have two and 89 have three. `status: waiting-for-feedback` is not in the list at all (finding 3).
+385 issues have no label, 10,891 have one, 8,424 have two, 288 have three and 12 have four. `status: waiting-for-feedback` is not in the list at all (finding 4).
 
 ## 3. Exclusions
 
 ```sql
 SELECT count(*) FILTER (WHERE author_is_bot) AS bot_authors,
        count(*) FILTER (WHERE has_excluded_label) AS excluded_label,
-       count(*) FILTER (WHERE has_excluded_label AND cardinality(categories) > 0) AS excluded_but_categorised,
+       count(*) FILTER (WHERE has_excluded_label AND category IS NOT NULL) AS excluded_but_categorised,
+       count(*) FILTER (WHERE has_excluded_label AND category IS NOT NULL AND 'status: forward-port' = ANY (labels))
+           AS of_them_forward_ports,
        count(*) FILTER (WHERE NOT author_is_bot AND NOT has_excluded_label) AS kept
 FROM labelled;
 
-SELECT label, count(*) AS issues
-FROM labelled, unnest(labels) AS label
+SELECT label, count(*) AS issues FROM labelled, unnest(labels) AS label
 WHERE label IN ('type: task', 'type: dependency-upgrade', 'type: epic', 'status: forward-port', 'status: back-port')
 GROUP BY label ORDER BY issues DESC;
 ```
 
-| Bot authors | With an excluded label | Excluded but categorised | Kept |
-|---:|---:|---:|---:|
-| 0 | 3,662 | 797 | 1,338 |
+| Bot authors | With an excluded label | Excluded but categorised | Of them forward ports | Kept |
+|---:|---:|---:|---:|---:|
+| 0 | 13,147 | 2,592 | 2,567 | 6,853 |
 
 | Excluded label | Issues |
 |---|---:|
-| type: dependency-upgrade | 1,664 |
-| status: forward-port | 1,446 |
-| type: task | 1,199 |
-| status: back-port | 3 |
+| type: dependency-upgrade | 6,095 |
+| status: forward-port | 4,792 |
+| type: task | 4,454 |
+| status: back-port | 28 |
+| type: epic | 6 |
 
-792 of the 797 "excluded but categorised" issues are forward ports: copies of a bug or enhancement for another branch. They carry the category of the original, so keeping them would count the same issue twice.
+Nearly all "excluded but categorised" issues are forward ports: copies of a bug or enhancement for another branch. They carry the category of the original, so keeping them would count the same issue twice.
 
 ## 4. Categories
 
@@ -145,50 +158,46 @@ GROUP BY label ORDER BY issues DESC;
 SELECT cardinality(categories) AS categories, count(*) AS issues
 FROM labelled WHERE NOT author_is_bot AND NOT has_excluded_label GROUP BY 1 ORDER BY 1;
 
-SELECT categories[1] AS category, count(*) AS issues, round(100.0 * count(*) / sum(count(*)) OVER (), 1) AS percent
-FROM labelled WHERE NOT author_is_bot AND NOT has_excluded_label AND cardinality(categories) = 1
-GROUP BY 1 ORDER BY 2 DESC;
+SELECT category, count(*) AS issues, round(100.0 * count(*) / sum(count(*)) OVER (), 1) AS percent
+FROM usable GROUP BY 1 ORDER BY 2 DESC;
 
-SELECT array_to_string(categories, ' + ') AS combination, count(*) AS issues
-FROM labelled WHERE NOT author_is_bot AND NOT has_excluded_label AND cardinality(categories) > 1
-GROUP BY 1 ORDER BY 2 DESC;
+SELECT array_to_string(categories, ' + ') AS combination, category AS winner, count(*) AS issues
+FROM usable WHERE cardinality(categories) > 1 GROUP BY 1, 2 ORDER BY 3 DESC;
 
 SELECT coalesce(label, '(no labels)') AS label, count(*) AS issues
 FROM labelled LEFT JOIN LATERAL unnest(labels) AS label ON true
-WHERE NOT author_is_bot AND NOT has_excluded_label AND cardinality(categories) = 0
-GROUP BY 1 ORDER BY 2 DESC LIMIT 10;
+WHERE NOT author_is_bot AND NOT has_excluded_label AND category IS NULL
+GROUP BY 1 ORDER BY 2 DESC LIMIT 8;
 ```
 
 | Categories per kept issue | Issues |
 |---:|---:|
-| 0 | 422 |
-| 1 | 898 |
-| 2 | 18 |
+| 0 | 2,148 |
+| 1 | 4,375 |
+| 2 | 330 |
 
-| Category (usable issues) | Issues | % |
+| Category (usable issues, after precedence) | Issues | % |
 |---|---:|---:|
-| BUG | 247 | 27.5 |
-| INVALID | 247 | 27.5 |
-| ENHANCEMENT | 243 | 27.1 |
-| DOCUMENTATION | 149 | 16.6 |
-| QUESTION | 12 | 1.3 |
+| INVALID | 1,594 | 33.9 |
+| ENHANCEMENT | 1,104 | 23.5 |
+| BUG | 985 | 20.9 |
+| DOCUMENTATION | 563 | 12.0 |
+| QUESTION | 459 | 9.8 |
 
-| Conflict | Issues | Winner by precedence |
-|---|---:|---|
-| QUESTION + INVALID | 16 | QUESTION |
-| DOCUMENTATION + INVALID | 2 | INVALID |
-
-With the precedence applied, the classes would be BUG 247, INVALID 249, ENHANCEMENT 243, DOCUMENTATION 149 and QUESTION 28 (916 issues).
+| Conflict | Winner by precedence | Issues |
+|---|---|---:|
+| QUESTION + INVALID | QUESTION | 322 |
+| BUG + INVALID | INVALID | 6 |
+| DOCUMENTATION + INVALID | INVALID | 2 |
 
 | Most common labels on kept issues without a category | Issues |
 |---|---:|
-| status: declined | 123 |
-| status: duplicate | 95 |
-| (no labels) | 71 |
-| for: external-project | 65 |
-| status: superseded | 62 |
+| status: duplicate | 609 |
+| status: declined | 541 |
+| for: external-project | 413 |
+| (no labels) | 385 |
+| status: superseded | 330 |
 | status: waiting-for-triage | 26 |
-| status: feedback-provided | 7 |
 
 These stay out of classification, as EVALUATION §2.1 says. `for: external-project` (the problem belongs to another project) is close to INVALID in spirit; P2.1 can decide whether to map it.
 
@@ -198,14 +207,14 @@ These stay out of classification, as EVALUATION §2.1 says. `for: external-proje
 SELECT count(*) FILTER (WHERE 'type: regression' = ANY (labels)) AS regression,
        count(*) FILTER (WHERE 'status: waiting-for-feedback' = ANY (labels)) AS waiting_for_feedback,
        count(*) FILTER (WHERE 'status: duplicate' = ANY (labels) OR state_reason = 'duplicate') AS duplicate
-FROM labelled WHERE NOT author_is_bot AND NOT has_excluded_label AND cardinality(categories) = 1;
+FROM usable;
 ```
 
 | `regression` | `waiting-for-feedback` (needsInfo proxy) | Duplicate |
 |---:|---:|---:|
-| 34 | 0 | 23 |
+| 175 | 0 | 56 |
 
-34 regressions (14% of the 247 bugs) are enough to report the `regression` flag. `needsInfo` has no ground truth in the current labels (finding 3).
+175 regressions (18% of the 985 bugs) are enough to report the `regression` flag. `needsInfo` has no ground truth in the current labels (finding 4).
 
 ## 6. Text lengths
 
@@ -220,70 +229,64 @@ SELECT count(*) FILTER (WHERE body IS NULL OR body = '') AS empty_bodies,
        max(length(title)) AS title_max
 FROM labelled;
 
-SELECT categories[1] AS category,
+SELECT category,
        percentile_disc(0.5) WITHIN GROUP (ORDER BY length(coalesce(body, ''))) AS body_p50,
-       percentile_disc(0.9) WITHIN GROUP (ORDER BY length(coalesce(body, ''))) AS body_p90
-FROM labelled WHERE NOT author_is_bot AND NOT has_excluded_label AND cardinality(categories) = 1
-GROUP BY 1 ORDER BY 1;
+       percentile_disc(0.9) WITHIN GROUP (ORDER BY length(coalesce(body, ''))) AS body_p90,
+       count(*) FILTER (WHERE length(coalesce(body, '')) > 4000) AS over_4000
+FROM usable GROUP BY 1 ORDER BY 1;
 ```
 
 All lengths are in characters.
 
 | | Median | 90th percentile | 99th percentile | Max |
 |---|---:|---:|---:|---:|
-| Body, all issues | 97 | 1,567 | 7,141 | 59,027 |
-| Title, all issues | 44 | | | 235 |
+| Body, all issues | 72 | 2,033 | 13,068 | 65,229 |
+| Title, all issues | 46 | | | 454 |
 
-177 bodies are empty and 67 are longer than 6,000 characters. The all-issue median is low because forward ports and dependency upgrades have almost no body.
+4,102 bodies are empty and 580 are longer than 6,000 characters. The all-issue median is low because forward ports and dependency upgrades have almost no body.
 
-| Usable issues by category | Body median | Body 90th percentile |
-|---|---:|---:|
-| BUG | 707 | 4,245 |
-| DOCUMENTATION | 428 | 2,035 |
-| ENHANCEMENT | 399 | 1,919 |
-| INVALID | 1,485 | 6,420 |
-| QUESTION | 2,839 | 17,714 |
+| Usable issues by category | Body median | Body 90th percentile | Longer than 4,000 |
+|---|---:|---:|---:|
+| BUG | 1,089 | 5,656 | 154 |
+| DOCUMENTATION | 440 | 2,123 | 18 |
+| ENHANCEMENT | 488 | 2,036 | 26 |
+| INVALID | 1,460 | 7,461 | 297 |
+| QUESTION | 1,416 | 8,640 | 95 |
 
 ## 7. Issues over time
 
 ```sql
-SELECT to_char(date_trunc('month', created_at), 'YYYY-MM') AS month, count(*) AS issues,
-       count(*) FILTER (WHERE NOT author_is_bot AND NOT has_excluded_label AND cardinality(categories) = 1) AS usable
-FROM labelled GROUP BY 1 ORDER BY 1;
+SELECT extract(year FROM l.created_at)::int AS year, count(*) AS issues,
+       count(*) FILTER (WHERE u.id IS NOT NULL) AS usable,
+       count(*) FILTER (WHERE u.category = 'BUG') AS bug,
+       count(*) FILTER (WHERE u.category = 'ENHANCEMENT') AS enhancement,
+       count(*) FILTER (WHERE u.category = 'DOCUMENTATION') AS documentation,
+       count(*) FILTER (WHERE u.category = 'QUESTION') AS question,
+       count(*) FILTER (WHERE u.category = 'INVALID') AS invalid
+FROM labelled l LEFT JOIN usable u ON u.id = l.id
+GROUP BY 1 ORDER BY 1;
 ```
 
-| Month | Issues | Usable |
-|---|---:|---:|
-| 2025-08 (from the 8th) | 226 | 39 |
-| 2025-09 | 305 | 100 |
-| 2025-10 | 465 | 115 |
-| 2025-11 | 380 | 115 |
-| 2025-12 | 255 | 72 |
-| 2026-01 | 307 | 54 |
-| 2026-02 | 281 | 64 |
-| 2026-03 | 422 | 85 |
-| 2026-04 | 330 | 65 |
-| 2026-05 | 278 | 21 |
-| 2026-06 | 184 | 32 |
-| 2026-07 | 213 | 25 |
-| 2026-08 | 268 | 25 |
-| 2026-09 | 290 | 33 |
-| 2026-10 | 463 | 32 |
-| 2026-11 (to the 27th) | 333 | 21 |
+| Year | Issues | Usable | BUG | ENH | DOC | QUESTION | INVALID |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 2022 (from Jan 16) | 3,719 | 1,055 | 225 | 228 | 126 | 115 | 361 |
+| 2023 | 4,643 | 1,209 | 241 | 252 | 108 | 144 | 464 |
+| 2024 | 4,010 | 943 | 167 | 171 | 116 | 140 | 349 |
+| 2025 | 4,247 | 1,037 | 202 | 341 | 144 | 53 | 297 |
+| 2026 (to Nov 28) | 3,381 | 461 | 150 | 112 | 69 | 7 | 123 |
 
-The window covers 16 months, so a per-year count would hide the trend: usable issues per month fall by about three quarters from autumn 2025 to 2026.
+The other four categories hold steady from year to year; QUESTION collapses after 2024 (finding 3).
 
 ## 8. Time split preview
 
-The planned split takes the newest usable issues for testing (EVALUATION §2.2). This query shows what that would give on today's data, before stratification.
+The planned split takes the newest usable issues for testing (EVALUATION §2.2). This query shows what that would give on today's data, before any stratification.
 
 ```sql
-WITH usable AS (
-    SELECT categories[1] AS category, created_at, row_number() OVER (ORDER BY created_at DESC) AS newest_first
-    FROM labelled WHERE NOT author_is_bot AND NOT has_excluded_label AND cardinality(categories) = 1
+WITH ranked AS (
+    SELECT category, created_at, row_number() OVER (ORDER BY created_at DESC) AS newest_first FROM usable
 ), split AS (
     SELECT *, CASE WHEN newest_first <= 300 THEN '1 test' WHEN newest_first <= 500 THEN '2 dev' ELSE '3 train' END AS part
-    FROM usable
+    FROM ranked
 )
 SELECT part, count(*) AS issues, min(created_at)::date AS from_date, max(created_at)::date AS to_date,
        count(*) FILTER (WHERE category = 'BUG') AS bug, count(*) FILTER (WHERE category = 'ENHANCEMENT') AS enhancement,
@@ -294,49 +297,29 @@ FROM split GROUP BY part ORDER BY part;
 
 | Part | Issues | From | To | BUG | ENH | DOC | QUESTION | INVALID |
 |---|---:|---|---|---:|---:|---:|---:|---:|
-| Test (newest 300) | 300 | 2026-03-13 | 2026-11-26 | 110 | 69 | 41 | 2 | 78 |
-| Dev (next 200) | 200 | 2025-12-13 | 2026-03-13 | 47 | 50 | 37 | 4 | 62 |
-| Train (the rest) | 398 | 2025-08-10 | 2025-12-12 | 90 | 124 | 71 | 6 | 107 |
+| Test (newest 300) | 300 | 2026-03-13 | 2026-11-26 | 110 | 66 | 41 | 5 | 78 |
+| Dev (next 200) | 200 | 2025-12-15 | 2026-03-13 | 47 | 52 | 35 | 3 | 63 |
+| Train (the rest) | 4,205 | 2022-01-17 | 2025-12-15 | 828 | 986 | 487 | 451 | 1,453 |
 
-The planned test mix was BUG 80 · ENHANCEMENT 70 · DOCUMENTATION 50 · QUESTION 50 · INVALID 50. BUG, ENHANCEMENT and INVALID are available, DOCUMENTATION is close, QUESTION is not (finding 2). A train pool of 398 issues is small for few-shot examples and the kNN baseline; a longer history fixes that too.
+The planned test mix was BUG 80 · ENHANCEMENT 70 · DOCUMENTATION 50 · QUESTION 50 · INVALID 50. The four main categories are available in the newest period (DOCUMENTATION is close); QUESTION is not (finding 3). The train pool of 4,205 issues is now ample for few-shot examples and the kNN baseline.
 
 ## 9. Duplicates
 
 ```sql
 WITH duplicates AS (
     SELECT * FROM labelled WHERE 'status: duplicate' = ANY (labels) OR state_reason = 'duplicate'
-), refs AS (
-    SELECT d.id AS issue_id, d.number, d.created_at,
-           coalesce((regexp_match(c.body, 'duplicate (?:of|by) #([0-9]+)', 'i'))[1],
-                    (regexp_match(c.body, 'github\.com/spring-projects/spring-boot/issues/([0-9]+)'))[1])::int AS referenced
-    FROM duplicates d JOIN issue_comment c ON c.issue_id = d.id
 )
 SELECT (SELECT count(*) FROM duplicates) AS duplicates,
+       (SELECT count(*) FROM duplicates WHERE 'status: duplicate' = ANY (labels)) AS by_label,
+       (SELECT count(*) FROM duplicates WHERE state_reason = 'duplicate') AS by_state_reason,
        (SELECT count(*) FROM duplicates d WHERE EXISTS (SELECT 1 FROM issue_comment c WHERE c.issue_id = d.id)) AS with_comments,
-       (SELECT count(*) FROM issue_comment c JOIN duplicates d ON d.id = c.issue_id
-        WHERE c.author_association IN ('MEMBER', 'OWNER', 'COLLABORATOR')) AS maintainer_comments,
-       (SELECT count(DISTINCT issue_id) FROM refs WHERE referenced IS NOT NULL) AS with_rule1_reference,
-       (SELECT count(DISTINCT r.issue_id) FROM refs r JOIN issue o ON o.number = r.referenced
-        WHERE o.repo = 'spring-projects/spring-boot' AND o.created_at < r.created_at) AS original_in_db_and_earlier;
+       (SELECT count(*) FROM issue_comment c JOIN duplicates d ON d.id = c.issue_id) AS comments;
 
 SELECT author_association, count(*) AS comments
 FROM issue_comment c JOIN labelled d ON d.id = c.issue_id
 WHERE 'status: duplicate' = ANY (d.labels) OR d.state_reason = 'duplicate'
 GROUP BY 1 ORDER BY 2 DESC;
-```
 
-| Duplicates | With comments | Maintainer comments | Name an original (rule 1) | Original in DB and older |
-|---:|---:|---:|---:|---:|
-| 140 | 101 | 147 | 43 | 20 |
-
-| Comment author | Comments |
-|---|---:|
-| MEMBER | 146 |
-| NONE | 66 |
-| CONTRIBUTOR | 46 |
-| COLLABORATOR | 1 |
-
-```sql
 WITH refs AS (
     SELECT DISTINCT d.id, d.created_at,
            coalesce((regexp_match(c.body, 'duplicate (?:of|by) #([0-9]+)', 'i'))[1],
@@ -345,20 +328,36 @@ WITH refs AS (
     WHERE 'status: duplicate' = ANY (d.labels) OR d.state_reason = 'duplicate'
 )
 SELECT count(*) FILTER (WHERE ref IS NOT NULL) AS references_found,
-       count(*) FILTER (WHERE ref < 46734) AS older_than_window,
-       count(*) FILTER (WHERE ref >= 46734 AND NOT EXISTS (SELECT 1 FROM issue o WHERE o.number = ref)) AS not_an_imported_issue,
+       count(DISTINCT id) FILTER (WHERE ref IS NOT NULL) AS duplicates_with_a_reference,
+       count(*) FILTER (WHERE EXISTS (SELECT 1 FROM issue o WHERE o.number = ref AND o.created_at < refs.created_at)) AS valid_pairs,
+       count(DISTINCT id) FILTER (WHERE EXISTS (SELECT 1 FROM issue o WHERE o.number = ref AND o.created_at < refs.created_at))
+           AS duplicates_with_a_valid_pair,
+       count(*) FILTER (WHERE ref < (SELECT min(number) FROM issue)) AS older_than_window,
        count(*) FILTER (WHERE EXISTS (SELECT 1 FROM issue o WHERE o.number = ref AND o.created_at >= refs.created_at))
-           AS newer_than_duplicate
+           AS newer_than_duplicate,
+       count(*) FILTER (WHERE ref >= (SELECT min(number) FROM issue) AND NOT EXISTS (SELECT 1 FROM issue o WHERE o.number = ref))
+           AS not_an_imported_issue
 FROM refs;
 ```
 
-Rule 1 finds 46 references (some duplicates name more than one issue). Only 20 make valid pairs:
+| Duplicates | Marked by label | Closed as duplicate | With comments | Comments |
+|---:|---:|---:|---:|---:|
+| 722 | 695 | 178 | 643 | 1,636 |
+
+| Comment author | Comments |
+|---|---:|
+| MEMBER | 885 |
+| NONE | 492 |
+| CONTRIBUTOR | 255 |
+| COLLABORATOR | 4 |
+
+Rule 1 finds 316 references in the comments of 302 duplicates (some name more than one issue):
 
 | Where the referenced issue is | References |
 |---|---:|
-| In our database and older than the duplicate (valid pair) | 20 |
-| Older than our window (number below #46734) | 21 |
-| In our database but newer than the duplicate | 4 |
-| Inside the window but not an imported issue (a pull request, or deleted) | 1 |
+| In our database and older than the duplicate (**valid pair**) | 207 |
+| Older than our window (number below #29433) | 78 |
+| In our database but newer than the duplicate | 28 |
+| Inside the window but not an imported issue (a pull request, or deleted) | 3 |
 
-Maintainers write more than half of the comments on duplicates, so rule 2 (their `#N` references) is worth adding. The binding limit is the window: most missing originals are simply older. Timeline cross-references would add candidates, but our token can't see them yet (ROADMAP P1.6).
+The 207 valid pairs come from 204 duplicates. Maintainers write more than half of the comments, so rule 2 (their `#N` references) can add more if the hand-check in P2.4 asks for it. Timeline cross-references would add candidates too, but our token can't see them yet (ROADMAP P1.6).
