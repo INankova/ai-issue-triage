@@ -15,6 +15,9 @@ public interface IssueRepository extends Repository<Issue, Long> {
     /** Finds an issue by its repository and number, such as {@code spring-projects/spring-boot} #101. */
     Optional<Issue> findByRepoAndNumber(String repo, int number);
 
+    /** All stored issues of a repository, for building the evaluation datasets (P2.3). */
+    List<Issue> findByRepo(String repo);
+
     /**
      * The latest GitHub {@code updated_at} stored for a repository, or empty if none of its issues are stored yet.
      * An incremental sync asks GitHub for everything updated since then.

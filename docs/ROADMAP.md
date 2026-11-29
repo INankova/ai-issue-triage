@@ -10,14 +10,14 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 |---|---|---|---|
 | 0. Foundations | 17 | 17 | 8–12 h |
 | 1. Data ingestion | 7 | 7 | 12–16 h |
-| 2. Ground truth and eval dataset | 6 | 2 | 10–14 h |
+| 2. Ground truth and eval dataset | 6 | 3 | 10–14 h |
 | 3. LLM classification ⭐ | 9 | 0 | 14–18 h |
 | 4. Review UI | 6 | 0 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 0 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **26** | **≈ 100–140 h** |
+| **Core total** | **68** | **27** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -154,8 +154,12 @@ Design: [EVALUATION](EVALUATION.md)
   - `regression` is only true for bugs.
 - [x] **P2.2 Noise filter:** exclude bot authors, excluded labels and pull requests.
   *Done 2026-11-29:* `NoiseFilter.exclusionOf(labels, authorIsBot)` returns why an issue is left out (`BOT_AUTHOR` or `EXCLUDED_LABEL`) or empty. Pull requests never reach the `issue` table, because the import skips them. `NoiseFilterTests` covers each excluded label, bots, a forward port that carries a category, and the bot-first order. DATA §10 shows the counts step by step: 23,077 entries → 20,000 issues → **6,853 kept** → **4,705 usable** with a category.
-- [ ] **P2.3 Splits and frozen datasets:** split by time into an older train pool, a dev set (~200) and a stratified test set (~300). Store the files in `src/test/resources/eval/` with **issue numbers and expected labels only**, a fixed random seed and dataset version `v1`.
-  *Done when:* the files are committed and one command reproduces them.
+- [x] **P2.3 Splits and frozen datasets:** split by time into an older train pool, a dev set (~200) and a stratified test set (~300). Store the files in `src/test/resources/eval/` with **issue numbers and expected labels only**, a fixed random seed and dataset version `v1`.
+  *Done 2026-11-29:*
+  - `src/test/resources/eval/v1/` holds `train.csv` (2,264 issues before 2024), `dev.csv` (200 from 2024, 40 per category) and `test.csv` (300 from 2025 on: BUG 80, ENHANCEMENT 70, DOCUMENTATION 50, QUESTION 50, INVALID 50), plus a README. The columns are `number,category,regression` only.
+  - The test window starts in 2025 so that it can hold 50 questions (EVALUATION §2.2).
+  - New `evaluation` module: `DatasetSplitter` (time windows plus stratified samples with seed `20261129`), `DatasetFiles`, and the `datasets` command, which runs `NoiseFilter` and `LabelMapping` over the database.
+  - Running the command again rewrote byte-identical files.
 - [ ] **P2.4 Duplicate ground truth:** extract issue → original pairs ([EVALUATION §2.3](EVALUATION.md#23-duplicate-pairs-v1)), keeping only earlier issues in the same repo, and spot-check 30 by hand.
   *Done when:* the pairs file is committed and the spot-check precision is recorded.
 - [ ] **P2.5 Eval runner:** an `evaluation` module with a `Classifier` interface, a runner, metrics (precision, recall, F1, macro-F1, confusion matrix, coverage curve) and JSON + Markdown reports.

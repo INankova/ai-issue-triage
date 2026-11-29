@@ -88,6 +88,15 @@ class IssueRepositoryTests {
     }
 
     @Test
+    void findsAllIssuesOfARepo() {
+        insertClosedDuplicateIssue();
+        insertOpenBotIssueWithoutBodyOrLabels();
+
+        assertThat(issues.findByRepo(SPRING_BOOT)).extracting(Issue::getNumber).containsExactlyInAnyOrder(101, 102);
+        assertThat(issues.findByRepo("spring-projects/spring-framework")).isEmpty();
+    }
+
+    @Test
     void findsDuplicatesByLabelOrByStateReason() {
         insertClosedDuplicateIssue(); // #101: labelled status: duplicate
         insertOpenBotIssueWithoutBodyOrLabels(); // #102: not a duplicate
