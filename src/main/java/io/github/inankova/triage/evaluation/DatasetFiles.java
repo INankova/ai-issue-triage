@@ -11,7 +11,8 @@ import java.util.Map;
 import java.util.StringJoiner;
 
 /**
- * Writes a dataset version as files: {@code train.csv}, {@code dev.csv}, {@code test.csv} and a {@code README.md}.
+ * Writes a dataset version as files: {@code train.csv}, {@code dev.csv}, {@code test.csv}, {@code duplicates.csv} and
+ * a {@code README.md}.
  *
  * <p>The CSVs hold issue numbers and expected labels only, never issue text (CLAUDE.md); the text is read from the
  * database when an evaluation runs. Nothing in the files depends on when they were written, so running the command
@@ -19,23 +20,25 @@ import java.util.StringJoiner;
  */
 public final class DatasetFiles {
 
-    private static final String HEADER = "number,category,regression\n";
+    private static final String SPLIT_HEADER = "number,category,regression\n";
+
+    private static final String DUPLICATES_HEADER = "duplicate,original,rule\n";
+
+    private static final String ISSUE_URL = "https://github.com/spring-projects/spring-boot/issues/";
 
     private DatasetFiles() {}
 
-    /**
-     * @param source a short description of the data the split was made from, written to the README
-     */
-    public static void write(DatasetSplit split, SplitPlan plan, String source, Path folder) throws IOException {
+    public static void write(DatasetVersion version, Path folder) throws IOException {
         Files.createDirectories(folder);
-        Files.writeString(folder.resolve("train.csv"), csv(split.train()));
-        Files.writeString(folder.resolve("dev.csv"), csv(split.dev()));
-        Files.writeString(folder.resolve("test.csv"), csv(split.test()));
-        Files.writeString(folder.resolve("README.md"), readme(split, plan, source));
+        Files.writeString(folder.resolve("train.csv"), splitCsv(version.split().train()));
+        Files.writeString(folder.resolve("dev.csv"), splitCsv(version.split().dev()));
+        Files.writeString(folder.resolve("test.csv"), splitCsv(version.split().test()));
+        Files.writeString(folder.resolve("duplicates.csv"), duplicatesCsv(version.duplicates()));
+        Files.writeString(folder.resolve("README.md"), readme(version));
     }
 
-    private static String csv(List<LabelledIssue> issues) {
-        StringBuilder csv = new StringBuilder(HEADER);
+    private static String splitCsv(List<LabelledIssue> issues) {
+        StringBuilder csv = new StringBuilder(SPLIT_HEADER);
         for (LabelledIssue issue : issues) {
             csv.append(issue.number())
                     .append(',')
@@ -47,13 +50,28 @@ public final class DatasetFiles {
         return csv.toString();
     }
 
-    private static String readme(DatasetSplit split, SplitPlan plan, String source) {
+    private static String duplicatesCsv(List<DuplicatePair> pairs) {
+        StringBuilder csv = new StringBuilder(DUPLICATES_HEADER);
+        for (DuplicatePair pair : pairs) {
+            csv.append(pair.duplicate())
+                    .append(',')
+                    .append(pair.original())
+                    .append(',')
+                    .append(pair.rule())
+                    .append('\n');
+        }
+        return csv.toString();
+    }
+
+    private static String readme(DatasetVersion version) {
+        SplitPlan plan = version.plan();
+        DatasetSplit split = version.split();
         return """
                 # Dataset %1$s
 
-                Frozen evaluation data for AI Issue Triage (EVALUATION §2). Each CSV row is a GitHub issue number of \
-                spring-projects/spring-boot with its expected labels; issue text is never stored here. Made by the \
-                `datasets` command (ROADMAP P2.3); don't edit these files by hand.
+                Frozen evaluation data for AI Issue Triage (EVALUATION §2). Each CSV row holds GitHub issue numbers of \
+                spring-projects/spring-boot with their expected labels; issue text is never stored here. Made by the \
+                `datasets` command (ROADMAP P2.3, P2.4); don't edit these files by hand.
 
                 - Source: %2$s
                 - Seed: `%3$d`
@@ -66,9 +84,25 @@ public final class DatasetFiles {
                 %8$s
                 %9$s
                 %10$s
+
+                ## Duplicate pairs
+
+                `duplicates.csv` holds %11$d pairs of a duplicate and its original (EVALUATION §2.3). Both are stored \
+                issues that pass the noise filter, and the original is older. %12$d were found by a "duplicate of #N" \
+                comment or an issue link (`DUPLICATE_OF`), %13$d by a maintainer's "#N" reference \
+                (`MAINTAINER_REFERENCE`).
+
+                ### Spot-check sample
+
+                These %14$d pairs, picked with the same seed, are checked by hand (ROADMAP P2.4). The result is \
+                recorded in EVALUATION §2.3.
+
+                | Duplicate | Original | Rule |
+                |---|---|---|
+                %15$s
                 """.formatted(
                         plan.version(),
-                        source,
+                        version.source(),
                         plan.seed(),
                         date(plan.devStart()),
                         date(plan.testStart()),
@@ -76,7 +110,12 @@ public final class DatasetFiles {
                         quota(plan.testQuota()),
                         countsRow("train", split.train()),
                         countsRow("dev", split.dev()),
-                        countsRow("test", split.test()));
+                        countsRow("test", split.test()),
+                        version.duplicates().size(),
+                        countByRule(version.duplicates(), DuplicateRule.DUPLICATE_OF),
+                        countByRule(version.duplicates(), DuplicateRule.MAINTAINER_REFERENCE),
+                        version.spotCheck().size(),
+                        spotCheckRows(version.spotCheck()));
     }
 
     private static String date(Instant instant) {
@@ -103,5 +142,21 @@ public final class DatasetFiles {
                     .count()));
         }
         return row.toString();
+    }
+
+    private static long countByRule(List<DuplicatePair> pairs, DuplicateRule rule) {
+        return pairs.stream().filter(pair -> pair.rule() == rule).count();
+    }
+
+    private static String spotCheckRows(List<DuplicatePair> pairs) {
+        StringJoiner rows = new StringJoiner("\n");
+        for (DuplicatePair pair : pairs) {
+            rows.add("| %s | %s | %s |".formatted(link(pair.duplicate()), link(pair.original()), pair.rule()));
+        }
+        return rows.toString();
+    }
+
+    private static String link(int number) {
+        return "[#" + number + "](" + ISSUE_URL + number + ")";
     }
 }

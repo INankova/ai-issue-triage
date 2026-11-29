@@ -10,14 +10,14 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 |---|---|---|---|
 | 0. Foundations | 17 | 17 | 8–12 h |
 | 1. Data ingestion | 7 | 7 | 12–16 h |
-| 2. Ground truth and eval dataset | 6 | 3 | 10–14 h |
+| 2. Ground truth and eval dataset | 6 | 4 | 10–14 h |
 | 3. LLM classification ⭐ | 9 | 0 | 14–18 h |
 | 4. Review UI | 6 | 0 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 0 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **27** | **≈ 100–140 h** |
+| **Core total** | **68** | **28** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -160,8 +160,13 @@ Design: [EVALUATION](EVALUATION.md)
   - The test window starts in 2025 so that it can hold 50 questions (EVALUATION §2.2).
   - New `evaluation` module: `DatasetSplitter` (time windows plus stratified samples with seed `20261129`), `DatasetFiles`, and the `datasets` command, which runs `NoiseFilter` and `LabelMapping` over the database.
   - Running the command again rewrote byte-identical files.
-- [ ] **P2.4 Duplicate ground truth:** extract issue → original pairs ([EVALUATION §2.3](EVALUATION.md#23-duplicate-pairs-v1)), keeping only earlier issues in the same repo, and spot-check 30 by hand.
-  *Done when:* the pairs file is committed and the spot-check precision is recorded.
+- [x] **P2.4 Duplicate ground truth:** extract issue → original pairs ([EVALUATION §2.3](EVALUATION.md#23-duplicate-pairs-v1)), keeping only earlier issues in the same repo, and spot-check 30 by hand.
+  *Done 2026-11-29:*
+  - `src/test/resources/eval/v1/duplicates.csv` holds **273 pairs** (`duplicate,original,rule`). 183 come from "duplicate of" text or a link (rule 1) and 90 from maintainer references (rule 2). The README lists the 30-pair spot-check sample.
+  - `DuplicatePairs.find` reads a duplicate's comments and takes the first earlier, kept issue, trying rule 1 before rule 2. `IssueComment` and `IssueCommentRepository` let the `evaluation` module read the stored comments.
+  - **Spot-check precision: 29 of 30 (97%)**, so the rules stay as they are (EVALUATION §2.3). GitHub has no "marked as duplicate" event for these issues, so the comments are the only source.
+  - Comments alone give enough pairs. Rule 3 (cross-references) is not used, and the fine-grained token stays.
+  - `train.csv`, `dev.csv` and `test.csv` are unchanged.
 - [ ] **P2.5 Eval runner:** an `evaluation` module with a `Classifier` interface, a runner, metrics (precision, recall, F1, macro-F1, confusion matrix, coverage curve) and JSON + Markdown reports.
   *Done when:* unit tests check the metrics math against hand-computed examples.
 - [ ] **P2.6 Baselines:** B0 (majority class) and B1 (keyword rules), recorded in the [experiment log](EVALUATION.md#8-experiment-log).

@@ -13,7 +13,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** The frozen dataset files hold issue numbers and expected labels only (EVALUATION §2, ROADMAP P2.3). */
+/** The frozen dataset files hold issue numbers and expected labels only (EVALUATION §2, ROADMAP P2.3, P2.4). */
 class DatasetFilesTests {
 
     @TempDir
@@ -26,7 +26,7 @@ class DatasetFilesTests {
                 List.of(issue(20, Category.QUESTION, false)),
                 List.of(issue(30, Category.INVALID, false)));
 
-        DatasetFiles.write(split, plan(), "a test snapshot", folder);
+        DatasetFiles.write(version(split, List.of(), List.of()), folder);
 
         assertThat(Files.readString(folder.resolve("train.csv"))).isEqualTo("""
                         number,category,regression
@@ -47,13 +47,38 @@ class DatasetFilesTests {
     void writesAReadmeThatDescribesHowTheFilesWereMade() throws IOException {
         DatasetSplit split = new DatasetSplit(List.of(issue(10, Category.BUG, false)), List.of(), List.of());
 
-        DatasetFiles.write(split, plan(), "a test snapshot", folder);
+        DatasetFiles.write(version(split, List.of(), List.of()), folder);
 
         assertThat(Files.readString(folder.resolve("README.md")))
                 .contains("Dataset v9")
                 .contains("Seed: `42`")
                 .contains("a test snapshot")
                 .contains("| train | 1 | 1 | 0 | 0 | 0 | 0 |");
+    }
+
+    @Test
+    void writesTheDuplicatePairsAndListsTheSpotCheckSample() throws IOException {
+        DuplicatePair ofComment = new DuplicatePair(500, 100, DuplicateRule.DUPLICATE_OF);
+        DuplicatePair maintainer = new DuplicatePair(600, 200, DuplicateRule.MAINTAINER_REFERENCE);
+        DatasetSplit empty = new DatasetSplit(List.of(), List.of(), List.of());
+
+        DatasetFiles.write(version(empty, List.of(ofComment, maintainer), List.of(maintainer)), folder);
+
+        assertThat(Files.readString(folder.resolve("duplicates.csv"))).isEqualTo("""
+                        duplicate,original,rule
+                        500,100,DUPLICATE_OF
+                        600,200,MAINTAINER_REFERENCE
+                        """);
+        assertThat(Files.readString(folder.resolve("README.md")))
+                .contains("2 pairs")
+                .contains(
+                        "| [#600](https://github.com/spring-projects/spring-boot/issues/600) "
+                                + "| [#200](https://github.com/spring-projects/spring-boot/issues/200) | MAINTAINER_REFERENCE |");
+    }
+
+    private static DatasetVersion version(
+            DatasetSplit split, List<DuplicatePair> duplicates, List<DuplicatePair> spotCheck) {
+        return new DatasetVersion(plan(), "a test snapshot", split, duplicates, spotCheck);
     }
 
     private static SplitPlan plan() {
