@@ -10,14 +10,14 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 |---|---|---|---|
 | 0. Foundations | 17 | 17 | 8–12 h |
 | 1. Data ingestion | 7 | 7 | 12–16 h |
-| 2. Ground truth and eval dataset | 6 | 0 | 10–14 h |
+| 2. Ground truth and eval dataset | 6 | 1 | 10–14 h |
 | 3. LLM classification ⭐ | 9 | 0 | 14–18 h |
 | 4. Review UI | 6 | 0 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 0 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **24** | **≈ 100–140 h** |
+| **Core total** | **68** | **25** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -147,8 +147,11 @@ Design: [DESIGN §7](DESIGN.md#7-data-model), [§12](DESIGN.md#12-external-integ
 
 Design: [EVALUATION](EVALUATION.md)
 
-- [ ] **P2.1 Label mapping in code** (`issues` module), following [DESIGN §8.1](DESIGN.md#81-taxonomy-and-ground-truth-mapping), with the precedence rules checked against the conflict counts from P1.7.
-  *Done when:* a parameterised test covers a table of label sets → expected category.
+- [x] **P2.1 Label mapping in code** (`issues` module), following [DESIGN §8.1](DESIGN.md#81-taxonomy-and-ground-truth-mapping), with the precedence rules checked against the conflict counts from P1.7.
+  *Done 2026-11-29:* `LabelMapping.groundTruthOf(labels)` returns a `GroundTruth` (a `Category` plus the `regression` flag) or empty. It applies an explicit, ordered rule list: QUESTION > INVALID > DOCUMENTATION > BUG > ENHANCEMENT. `LabelMappingTests` is a parameterised table of 23 label sets, including the three conflict kinds found in the data. Decisions recorded in DESIGN §8.1:
+  - `needsInfo` is postponed after v1, because its label is removed once feedback arrives;
+  - `for: external-project` stays unmapped;
+  - `regression` is only true for bugs.
 - [ ] **P2.2 Noise filter:** exclude bot authors, excluded labels and pull requests.
   *Done when:* it's tested and DATA.md shows before/after counts.
 - [ ] **P2.3 Splits and frozen datasets:** split by time into an older train pool, a dev set (~200) and a stratified test set (~300). Store the files in `src/test/resources/eval/` with **issue numbers and expected labels only**, a fixed random seed and dataset version `v1`.
