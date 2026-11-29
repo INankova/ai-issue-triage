@@ -36,7 +36,17 @@ Target test mix (adjust to the real distribution found in P1.7): BUG 80 · ENHAN
 
 **P1.7 finding** ([DATA](DATA.md), 20,000 issues from 2022–2026): 4,705 usable issues. With precedence applied, that is INVALID 1,594, ENHANCEMENT 1,104, BUG 985, DOCUMENTATION 563 and QUESTION 459.
 
-QUESTION is not rare overall, but it **almost disappears after 2024**: 115–144 a year until 2024, then 53 in 2025 and 7 in 2026. The newest 300 usable issues hold only 5. A test set made only of the newest issues therefore can't measure QUESTION. P2.3 has to choose: keep the newest issues for the other four classes and measure QUESTION on an older window, or widen the test window and report QUESTION's small sample with its confidence interval.
+QUESTION is not rare overall, but it **almost disappears after 2024**: 115–144 a year until 2024, then 53 in 2025 and 7 in 2026. The newest 300 usable issues hold only 5. A test set made only of the newest issues therefore can't measure QUESTION.
+
+**Dataset v1, as built in P2.3** ([files and counts](../src/test/resources/eval/v1/README.md)):
+
+| Split | Created | How chosen | Size |
+|---|---|---|---:|
+| Train pool | before 2024-01-01 | every usable issue | 2,264 |
+| Dev | 2024 | 40 per category, at random | 200 |
+| Test | from 2025-01-01 | BUG 80 · ENHANCEMENT 70 · DOCUMENTATION 50 · QUESTION 50 · INVALID 50, at random | 300 |
+
+The test window starts in 2025 instead of at the newest 300 issues, because that is the latest start that still holds 50 questions. Train, dev and test stay in time order, so nothing from the future leaks backwards. The samples use seed `20261129`, and `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=datasets"` rewrites byte-identical files from the same database.
 
 > Iterating on the test set is overfitting by another name. If a prompt was tuned while looking at test results, those results no longer count.
 

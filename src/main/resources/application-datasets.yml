@@ -1,0 +1,5 @@
+# The "datasets" profile runs the command that writes the frozen evaluation datasets (ROADMAP P2.3, DatasetCommand).
+spring:
+  main:
+    # No web server: the app writes the files, then exits.
+    web-application-type: none

@@ -1,0 +1,72 @@
+package io.github.inankova.triage.evaluation;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.github.inankova.triage.issues.Category;
+import io.github.inankova.triage.issues.GroundTruth;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** The frozen dataset files hold issue numbers and expected labels only (EVALUATION §2, ROADMAP P2.3). */
+class DatasetFilesTests {
+
+    @TempDir
+    Path folder;
+
+    @Test
+    void writesOneCsvPerSplitWithNumbersAndLabelsOnly() throws IOException {
+        DatasetSplit split = new DatasetSplit(
+                List.of(issue(10, Category.BUG, true), issue(11, Category.ENHANCEMENT, false)),
+                List.of(issue(20, Category.QUESTION, false)),
+                List.of(issue(30, Category.INVALID, false)));
+
+        DatasetFiles.write(split, plan(), "a test snapshot", folder);
+
+        assertThat(Files.readString(folder.resolve("train.csv"))).isEqualTo("""
+                        number,category,regression
+                        10,BUG,true
+                        11,ENHANCEMENT,false
+                        """);
+        assertThat(Files.readString(folder.resolve("dev.csv"))).isEqualTo("""
+                        number,category,regression
+                        20,QUESTION,false
+                        """);
+        assertThat(Files.readString(folder.resolve("test.csv"))).isEqualTo("""
+                        number,category,regression
+                        30,INVALID,false
+                        """);
+    }
+
+    @Test
+    void writesAReadmeThatDescribesHowTheFilesWereMade() throws IOException {
+        DatasetSplit split = new DatasetSplit(List.of(issue(10, Category.BUG, false)), List.of(), List.of());
+
+        DatasetFiles.write(split, plan(), "a test snapshot", folder);
+
+        assertThat(Files.readString(folder.resolve("README.md")))
+                .contains("Dataset v9")
+                .contains("Seed: `42`")
+                .contains("a test snapshot")
+                .contains("| train | 1 | 1 | 0 | 0 | 0 | 0 |");
+    }
+
+    private static SplitPlan plan() {
+        return new SplitPlan(
+                "v9",
+                42,
+                Instant.parse("2024-01-01T00:00:00Z"),
+                Instant.parse("2025-01-01T00:00:00Z"),
+                Map.of(Category.BUG, 1),
+                Map.of(Category.BUG, 1));
+    }
+
+    private static LabelledIssue issue(int number, Category category, boolean regression) {
+        return new LabelledIssue(number, Instant.parse("2023-01-01T00:00:00Z"), new GroundTruth(category, regression));
+    }
+}

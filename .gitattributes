@@ -1,2 +1,4 @@
 /mvnw text eol=lf
 *.cmd text eol=crlf
+# Frozen evaluation datasets: the same bytes on every OS, as the datasets command writes them
+src/test/resources/eval/** text eol=lf

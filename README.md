@@ -76,6 +76,9 @@ The reason behind each choice is recorded in [docs/adr](docs/adr/).
 # Import the 20,000 most recent Spring Boot issues, plus comments on the duplicates among them,
 # into the local database (about 1,700 GitHub requests, ~15 min); this is the dataset docs/DATA.md describes
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=import" "-Dspring-boot.run.arguments=--limit=20000"
+
+# Rebuild the frozen evaluation datasets in src/test/resources/eval/v1 (issue numbers and labels only)
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=datasets"
 ```
 
 ## Documentation
