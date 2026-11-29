@@ -38,6 +38,8 @@ This report holds counts only, no issue text ([CLAUDE.md](../CLAUDE.md)).
 
 Every query uses two views. `labelled` applies the label mapping and the precedence of DESIGN §8.1 and the exclusion rules of EVALUATION §2.1. `usable` keeps issues with no bot author, no excluded label and a category. A **kept** issue passes the exclusions but may have no category.
 
+The views use the same lists as the Java code in the `issues` module: `NoiseFilter` for the exclusions (P2.2) and `LabelMapping` for the categories (P2.1). Section 10 shows the filter's effect step by step.
+
 ```sql
 CREATE TEMP VIEW labelled AS
 SELECT i.*,
@@ -361,3 +363,27 @@ Rule 1 finds 316 references in the comments of 302 duplicates (some name more th
 | Inside the window but not an imported issue (a pull request, or deleted) | 3 |
 
 The 207 valid pairs come from 204 duplicates. Maintainers write more than half of the comments, so rule 2 (their `#N` references) can add more if the hand-check in P2.4 asks for it. Timeline cross-references would add candidates too, but our token can't see them yet (ROADMAP P1.6).
+
+## 10. Noise filter: before and after
+
+What each exclusion of EVALUATION §2.1 removes (ROADMAP P2.2). The steps run in `NoiseFilter`'s order: a bot author is reported before an excluded label.
+
+```sql
+SELECT count(*) AS imported,
+       count(*) FILTER (WHERE author_is_bot) AS bot_authors,
+       count(*) FILTER (WHERE NOT author_is_bot AND has_excluded_label) AS excluded_label,
+       count(*) FILTER (WHERE NOT author_is_bot AND NOT has_excluded_label) AS kept,
+       count(*) FILTER (WHERE NOT author_is_bot AND NOT has_excluded_label AND category IS NULL) AS no_category,
+       (SELECT count(*) FROM usable) AS usable
+FROM labelled;
+```
+
+| Step | Removed | Left |
+|---|---:|---:|
+| Entries GitHub returned (issues and pull requests) | | 23,077 |
+| Pull requests, skipped by the import | 3,077 | 20,000 |
+| Bot authors (`NoiseFilter`, `BOT_AUTHOR`) | 0 | 20,000 |
+| Excluded labels (`NoiseFilter`, `EXCLUDED_LABEL`) | 13,147 | **6,853 kept** |
+| No category label (`LabelMapping` returns empty) | 2,148 | **4,705 usable** |
+
+The noise filter keeps 34% of the imported issues, and a category is known for 69% of those. In the end 24% of the issues, or 20% of everything GitHub returned, can be used to measure classification. The filter's biggest single effect is on forward ports: 2,567 issues carry a category but are copies of another issue (section 3).
