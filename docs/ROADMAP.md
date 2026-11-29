@@ -10,14 +10,14 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 |---|---|---|---|
 | 0. Foundations | 17 | 17 | 8–12 h |
 | 1. Data ingestion | 7 | 7 | 12–16 h |
-| 2. Ground truth and eval dataset | 6 | 4 | 10–14 h |
+| 2. Ground truth and eval dataset | 6 | 5 | 10–14 h |
 | 3. LLM classification ⭐ | 9 | 0 | 14–18 h |
 | 4. Review UI | 6 | 0 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 0 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **28** | **≈ 100–140 h** |
+| **Core total** | **68** | **29** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -167,9 +167,14 @@ Design: [EVALUATION](EVALUATION.md)
   - **Spot-check precision: 29 of 30 (97%)**, so the rules stay as they are (EVALUATION §2.3). GitHub has no "marked as duplicate" event for these issues, so the comments are the only source.
   - Comments alone give enough pairs. Rule 3 (cross-references) is not used, and the fine-grained token stays.
   - `train.csv`, `dev.csv` and `test.csv` are unchanged.
-- [ ] **P2.5 Eval runner:** an `evaluation` module with a `Classifier` interface, a runner, metrics (precision, recall, F1, macro-F1, confusion matrix, coverage curve) and JSON + Markdown reports.
-  *Done when:* unit tests check the metrics math against hand-computed examples.
-- [ ] **P2.6 Baselines:** B0 (majority class) and B1 (keyword rules), recorded in the [experiment log](EVALUATION.md#8-experiment-log).
+- [x] **P2.5 Eval runner:** an `evaluation` module with a `Classifier` interface, a runner, metrics (precision, recall, F1, macro-F1, confusion matrix, coverage curve) and JSON + Markdown reports.
+  *Done 2026-11-29:*
+  - `Classifier` takes only the title and body (`IssueText`) and returns a `Prediction` (a category and a confidence from 0 to 1). `EvalRunner` runs it over a list of `EvalCase`s and returns one `EvalOutcome` per issue.
+  - `ConfusionMatrix`, `ClassificationMetrics` (per-category precision, recall and F1, macro-F1, accuracy) and `CoverageCurve` (one point per distinct confidence, coverage at a target precision) compute EVALUATION §3.1. Dividing by zero gives 0.
+  - `ReportFiles` writes `report.json` (Jackson) and `summary.md`, with decimals formatted the same on any computer locale.
+  - Tests check the math against examples worked out by hand in the test Javadoc: a 10-issue confusion matrix (macro-F1 32/45), a 6-issue coverage curve with a precision dip, and exactly 95% precision counting as reaching 95%.
+  - The `eval` command moves to P2.6, where the first classifiers make it runnable (EVALUATION §7).
+- [ ] **P2.6 Baselines:** B0 (majority class) and B1 (keyword rules), recorded in the [experiment log](EVALUATION.md#8-experiment-log). Includes the `eval` command, which reads a dataset file and the issue text from the database ([EVALUATION §7](EVALUATION.md#7-running-evals)).
   *Done when:* the baseline rows exist in the log.
 
 🏁 **M2: data in, baseline measured**
