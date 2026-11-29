@@ -149,7 +149,17 @@ If the LLM doesn't beat B2 on some category, **say so** in the README. Honest ne
 - Models are not fully deterministic. Run each final configuration 2–3 times and report the mean and spread.
 - Only compare runs that use the same dataset version.
 
-## 7. Running evals (planned interface, finalised in P2.5)
+## 7. Running evals
+
+**Built in P2.5:** the parts the command uses, all in the `evaluation` module:
+- a `Classifier` interface: title and body in, a category and a confidence from 0 to 1 out;
+- `EvalRunner`, which classifies each issue of a dataset in order;
+- the §3.1 metrics: `ClassificationMetrics` (per-category precision, recall and F1, macro-F1, accuracy), `ConfusionMatrix` and `CoverageCurve` (coverage at 95% precision);
+- `ReportFiles`, which writes `report.json` and `summary.md`.
+
+Precision, recall or F1 with nothing to divide by counts as 0. Macro-F1 averages over the categories that are expected or predicted at least once.
+
+The `eval` command, which reads a dataset file and the issue text from the database, comes in P2.6 together with the first classifiers. Until then the interface below is a plan. Flag metrics and the invalid-output rate come in Phase 3, when a classifier first predicts them, and so do bootstrap intervals (§6).
 
 ```powershell
 # Dev split, local model
