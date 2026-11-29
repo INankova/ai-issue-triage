@@ -79,7 +79,7 @@ About 30 `QUESTION` and `needsInfo` issues with a written rubric (§3.4), used i
 | Confusion matrix | Counts of true class vs. predicted class | Shows *which* categories get mixed up |
 | **Coverage at 95% precision** | Share of issues auto-accepted when the confidence threshold is set so that precision on accepted items is ≥ 95% | The production-style metric: how much work gets taken off a human |
 | Invalid-output rate | Share of responses failing validation, before and after the retry | Robustness of the output contract |
-| Flag metrics | Precision and recall for `regression` and `needsInfo` | Secondary signals |
+| Flag metrics | Precision and recall for `regression` (`needsInfo` is postponed after v1: it has no ground truth, see DESIGN §8.1) | Secondary signals |
 
 ### 3.2 Duplicates
 

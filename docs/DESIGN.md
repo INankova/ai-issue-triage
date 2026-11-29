@@ -183,7 +183,7 @@ erDiagram
 
 ### 8.1 Taxonomy and ground-truth mapping
 
-The categories are `BUG`, `ENHANCEMENT`, `DOCUMENTATION`, `QUESTION` and `INVALID`. Two flags sit alongside them: `regression` and `needsInfo`.
+The categories are `BUG`, `ENHANCEMENT`, `DOCUMENTATION`, `QUESTION` and `INVALID`. Two flags sit alongside them: `regression` and `needsInfo`. The `issues` module implements the mapping as `LabelMapping` (P2.1).
 
 Mapping from Spring Boot labels (all labels verified to exist on 2026-11-26):
 
@@ -194,13 +194,15 @@ Mapping from Spring Boot labels (all labels verified to exist on 2026-11-26):
 | `DOCUMENTATION` | `type: documentation`, `type: wiki-documentation` |
 | `QUESTION` | `for: stackoverflow` |
 | `INVALID` | `status: invalid` |
-| `regression = true` | `type: regression` |
-| `needsInfo = true` | `status: waiting-for-feedback` (a proxy: maintainers add it *after* asking for information). P1.7 found it on no issue in the snapshot, because maintainers remove it once feedback arrives. Usable ground truth needs the label history from timelines, so P2.1 decides whether `needsInfo` stays in v1 ([DATA](DATA.md)) |
+| `regression = true` | `type: regression`, only when the category is `BUG` (an invalid report is not a regression) |
+| `needsInfo = true` | **Postponed after v1 (P2.1).** The proxy `status: waiting-for-feedback` appears on no imported issue, because maintainers remove it once feedback arrives ([DATA](DATA.md)). The only ground truth left is the label history in timelines, at one request per issue. So v1 has no `needsInfo` ground truth and doesn't score it |
 | duplicate pair | `status: duplicate` plus a reference to the original issue ([EVALUATION §2.3](EVALUATION.md)) |
 
 **Excluded from all datasets:** pull requests, bot authors, and issues labelled `type: task`, `type: dependency-upgrade`, `type: epic`, `status: forward-port` or `status: back-port`. Most of these are created automatically.
 
-**Precedence when an issue has several category labels** (an initial rule, to be checked against real conflict counts in P2.1): `QUESTION` > `INVALID` > `DOCUMENTATION` > `BUG` > `ENHANCEMENT`. Issues with no mappable label are left out of classification evaluation.
+**Precedence when an issue has several category labels:** `QUESTION` > `INVALID` > `DOCUMENTATION` > `BUG` > `ENHANCEMENT`. It was checked against the real conflicts in P2.1. Of the 330 kept issues with two categories, 322 are `for: stackoverflow` + `status: invalid` (QUESTION wins), 6 are BUG + INVALID and 2 are DOCUMENTATION + INVALID ([DATA §4](DATA.md#4-categories)).
+
+Issues with no mappable label are left out of classification evaluation. That includes `for: external-project` (413 issues): a valid report that belongs to another project is not an invalid one, and counting it as INVALID would make the largest class larger still (P2.1).
 
 ### 8.2 Output contract
 
