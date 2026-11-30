@@ -106,6 +106,6 @@ class LlmTriageClassifierTests {
         return new LlmTriageClassifier(
                 gateway,
                 new TriageAnswerParser(Validation.buildDefaultValidatorFactory().getValidator()),
-                new TriageProperties("v1"));
+                new TriageProperties("v1", null));
     }
 }

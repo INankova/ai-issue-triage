@@ -11,13 +11,13 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 0. Foundations | 17 | 17 | 8–12 h |
 | 1. Data ingestion | 7 | 7 | 12–16 h |
 | 2. Ground truth and eval dataset | 6 | 6 | 10–14 h |
-| 3. LLM classification ⭐ | 9 | 4 | 14–18 h |
+| 3. LLM classification ⭐ | 9 | 5 | 14–18 h |
 | 4. Review UI | 6 | 0 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 0 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **34** | **≈ 100–140 h** |
+| **Core total** | **68** | **35** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -232,9 +232,12 @@ Design: [DESIGN §8](DESIGN.md#8-triage)
   - The `classify` profile classifies one stored issue with the real model (`local,classify`, `--number=N`). Two dev issues with `llama3.2` and prompt v1:
     - #39034 came out ENHANCEMENT with confidence 0.8, which is right (12 s, 501 tokens in).
     - #39065 came out BUG with confidence 0.8, but the label is INVALID (6 s).
-- [ ] **P3.5 Confidence routing:** a threshold property that splits results into `AUTO_ACCEPTED` and `NEEDS_REVIEW`.
-  *Done when:* tests cover both sides of the threshold.
-- [ ] **P3.6 Eval, v1 → v3:** iterate the prompt on a fixed 50–100 issue subset of the **dev** split (fast enough on a CPU). Run the **test** split overnight, and only for v1 and the final version. Log every run. First raise the HTTP read timeout for model calls (see P3.1).
+- [x] **P3.5 Confidence routing:** a threshold property that splits results into `AUTO_ACCEPTED` and `NEEDS_REVIEW`.
+  *Done 2026-11-30:*
+  - `ConfidenceRouter` makes a valid result with confidence at or above `triage.classification.auto-accept-threshold` `AUTO_ACCEPTED`, and any other valid result `NEEDS_REVIEW`. `INVALID_OUTPUT` stays as it is whatever the threshold. `TriageService` uses the router before saving.
+  - **No threshold is set by default, so nothing is auto-accepted.** In P3.2, `llama3.2` said 1.0 for an injected answer, so a model's confidence means little until the dev split shows which threshold keeps 95% precision. A threshold outside 0–1 stops the app at startup.
+  - `ConfidenceRouterTests` covers values at, above and below the threshold, no threshold, invalid output and out-of-range thresholds.
+- [ ] **P3.6 Eval, v1 → v3:** iterate the prompt on a fixed 50–100 issue subset of the **dev** split (fast enough on a CPU). Run the **test** split overnight, and only for v1 and the final version. Log every run. First raise the HTTP read timeout for model calls (see P3.1). Then set `triage.classification.auto-accept-threshold` from the dev coverage curve.
   *Done when:* the README results table shows real numbers next to the baselines.
 - [ ] **P3.7 Model comparison ($0):** run the same prompt on 2–3 local models of different sizes (e.g. ~1B, ~3B and, if RAM allows, ~7–8B). Compare macro-F1, coverage at 95% precision, p50/p95 latency and memory use. Choose the default and record it in ADR-0010. Hosted rows are added later (S9).
   *Done when:* the comparison table and ADR-0010 are committed.
