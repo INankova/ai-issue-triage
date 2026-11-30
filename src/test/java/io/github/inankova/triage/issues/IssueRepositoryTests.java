@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.inankova.triage.TestcontainersConfiguration;
 import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -94,6 +95,18 @@ class IssueRepositoryTests {
 
         assertThat(issues.findByRepo(SPRING_BOOT)).extracting(Issue::getNumber).containsExactlyInAnyOrder(101, 102);
         assertThat(issues.findByRepo("spring-projects/spring-framework")).isEmpty();
+    }
+
+    @Test
+    void findsTheIssuesOfARepoWithTheGivenNumbers() {
+        insertClosedDuplicateIssue();
+        insertOpenBotIssueWithoutBodyOrLabels();
+
+        assertThat(issues.findByRepoAndNumberIn(SPRING_BOOT, List.of(102, 999)))
+                .extracting(Issue::getNumber)
+                .containsExactly(102);
+        assertThat(issues.findByRepoAndNumberIn("spring-projects/spring-framework", List.of(101)))
+                .isEmpty();
     }
 
     @Test

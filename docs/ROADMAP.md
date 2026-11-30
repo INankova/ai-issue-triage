@@ -10,14 +10,14 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 |---|---|---|---|
 | 0. Foundations | 17 | 17 | 8–12 h |
 | 1. Data ingestion | 7 | 7 | 12–16 h |
-| 2. Ground truth and eval dataset | 6 | 5 | 10–14 h |
+| 2. Ground truth and eval dataset | 6 | 6 | 10–14 h |
 | 3. LLM classification ⭐ | 9 | 0 | 14–18 h |
 | 4. Review UI | 6 | 0 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 0 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **29** | **≈ 100–140 h** |
+| **Core total** | **68** | **30** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -30,7 +30,7 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | | Milestone | Reached when |
 |---|---|---|
 | 🏁 M1 | Walking skeleton | App + database + CI are green (end of Phase 0). ✅ Reached 2026-11-26 |
-| 🏁 M2 | Data in | ~5,000 issues imported, eval sets frozen, baseline measured (end of Phase 2) |
+| 🏁 M2 | Data in | ~5,000 issues imported, eval sets frozen, baseline measured (end of Phase 2). ✅ Reached 2026-11-30 (20,000 issues) |
 | 🏁 M3 | **MVP** | LLM triage with measured accuracy, visible on a page (Phase 3 + P4.1) |
 | 🏁 M4 | Full pipeline | Review workflow, duplicates, background jobs, webhooks (end of Phase 6) |
 | 🏁 M5 | Launch | Replies, deployed demo, polished README (end of Phase 8) |
@@ -174,10 +174,14 @@ Design: [EVALUATION](EVALUATION.md)
   - `ReportFiles` writes `report.json` (Jackson) and `summary.md`, with decimals formatted the same on any computer locale.
   - Tests check the math against examples worked out by hand in the test Javadoc: a 10-issue confusion matrix (macro-F1 32/45), a 6-issue coverage curve with a precision dip, and exactly 95% precision counting as reaching 95%.
   - The `eval` command moves to P2.6, where the first classifiers make it runnable (EVALUATION §7).
-- [ ] **P2.6 Baselines:** B0 (majority class) and B1 (keyword rules), recorded in the [experiment log](EVALUATION.md#8-experiment-log). Includes the `eval` command, which reads a dataset file and the issue text from the database ([EVALUATION §7](EVALUATION.md#7-running-evals)).
-  *Done when:* the baseline rows exist in the log.
+- [x] **P2.6 Baselines:** B0 (majority class) and B1 (keyword rules), recorded in the [experiment log](EVALUATION.md#8-experiment-log). Includes the `eval` command, which reads a dataset file and the issue text from the database ([EVALUATION §7](EVALUATION.md#7-running-evals)).
+  *Done 2026-11-30:*
+  - `MajorityClassifier` (B0) always predicts the most common train category, INVALID (36%). `KeywordClassifier` (B1) checks a few regular expressions per category, first in the title and then in the body without HTML comments, and falls back to INVALID.
+  - The `eval` command (profile `eval`) reads a dataset file, the issue text from the database (`IssueRepository.findByRepoAndNumberIn`) and the train pool, then writes the report to `eval-output/`.
+  - **Macro-F1 on test (n=300): B0 0.057, B1 0.302.** On dev: 0.067 and 0.358. Neither reaches 95% precision at any threshold. The four rows are in the experiment log, and the summaries are in `docs/eval-results/`.
+  - The README results table now has the baseline rows.
 
-🏁 **M2: data in, baseline measured**
+🏁 **M2: data in, baseline measured** ✅ reached 2026-11-30
 
 ## Phase 3: LLM classification ⭐ (14–18 h)
 
