@@ -83,6 +83,9 @@ The reason behind each choice is recorded in [docs/adr](docs/adr/).
 # Check that the local model answers through the llm gateway (needs Ollama running with llama3.2)
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local,smoke"
 
+# Classify one stored issue with the local model and save the result in triage_result
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local,classify" "-Dspring-boot.run.arguments=--number=39034"
+
 # Evaluate a baseline (b0 or b1) on the dev split; the report goes to eval-output/
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-dev --eval.classifier=b1"
 ```

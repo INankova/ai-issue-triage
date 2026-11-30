@@ -11,13 +11,13 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 0. Foundations | 17 | 17 | 8–12 h |
 | 1. Data ingestion | 7 | 7 | 12–16 h |
 | 2. Ground truth and eval dataset | 6 | 6 | 10–14 h |
-| 3. LLM classification ⭐ | 9 | 3 | 14–18 h |
+| 3. LLM classification ⭐ | 9 | 4 | 14–18 h |
 | 4. Review UI | 6 | 0 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 0 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **33** | **≈ 100–140 h** |
+| **Core total** | **68** | **34** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -224,8 +224,14 @@ Design: [DESIGN §8](DESIGN.md#8-triage)
   - `triage.classification.prompt-version` (default `v1`) picks the prompt.
   - Tests: `TriageAnswerParserTests` (12) feed plain, fenced, wrapped, malformed, wrong-type, incomplete, unknown-category, out-of-range and over-long answers. `LlmTriageClassifierTests` (4) use a scripted gateway for a valid first answer, a retry that fixes it, a retry that doesn't (never a third call) and a failed call.
   - In the P3.2 tries, the prompt alone gave valid JSON. If invalid output turns out to be common in P3.6, Ollama's JSON-schema `format` option can force the shape.
-- [ ] **P3.4 Persist results:** a `triage_result` migration and end-to-end classification of an issue.
-  *Done when:* an integration test with a stubbed model passes.
+- [x] **P3.4 Persist results:** a `triage_result` migration and end-to-end classification of an issue.
+  *Done 2026-11-30:*
+  - Migration V5 creates `triage_result`. It holds the issue, the `llm_call` that gave the answer, the prompt version, the model, the answer fields, the status, `error`, `attempts` and `created_at`. A CHECK makes a valid row have every answer field and no error, and an `INVALID_OUTPUT` row only the error. `needs_info` is left out until it has ground truth.
+  - `IssueTriage.triage(repo, number)` (implemented by `TriageService`) reads the issue, classifies it with `TriageClassifier` and saves the outcome with `TriageResultWriter`. There is no transaction around the slow model call. Until P3.5, every valid result is `NEEDS_REVIEW`.
+  - `IssueTriageIntegrationTests` is a `@SpringBootTest` with Testcontainers and a stubbed `ChatModel` (`spring.ai.model.chat=none`). It covers a saved valid result linked to its `llm_call`, an `INVALID_OUTPUT` row after two bad answers with both calls logged, and an issue that isn't stored.
+  - The `classify` profile classifies one stored issue with the real model (`local,classify`, `--number=N`). Two dev issues with `llama3.2` and prompt v1:
+    - #39034 came out ENHANCEMENT with confidence 0.8, which is right (12 s, 501 tokens in).
+    - #39065 came out BUG with confidence 0.8, but the label is INVALID (6 s).
 - [ ] **P3.5 Confidence routing:** a threshold property that splits results into `AUTO_ACCEPTED` and `NEEDS_REVIEW`.
   *Done when:* tests cover both sides of the threshold.
 - [ ] **P3.6 Eval, v1 → v3:** iterate the prompt on a fixed 50–100 issue subset of the **dev** split (fast enough on a CPU). Run the **test** split overnight, and only for v1 and the final version. Log every run. First raise the HTTP read timeout for model calls (see P3.1).

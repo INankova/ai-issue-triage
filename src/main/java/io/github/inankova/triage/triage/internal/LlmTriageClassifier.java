@@ -48,6 +48,6 @@ class LlmTriageClassifier implements TriageClassifier {
                 case Rejected rejected -> error = rejected.error();
             }
         }
-        return new InvalidOutput(error, response.callId(), response.model(), prompt.version());
+        return new InvalidOutput(error, response.callId(), response.model(), prompt.version(), MAX_ATTEMPTS);
     }
 }
