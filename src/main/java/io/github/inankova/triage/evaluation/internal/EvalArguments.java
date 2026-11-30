@@ -1,5 +1,6 @@
 package io.github.inankova.triage.evaluation.internal;
 
+import io.github.inankova.triage.issues.Category;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -8,27 +9,40 @@ import org.springframework.boot.ApplicationArguments;
 
 /**
  * The options of the eval command: {@code --eval.dataset=classification-v1-dev} and {@code --eval.classifier=b1},
- * both required.
+ * both required. A size at the end of the dataset name, as in {@code classification-v1-dev-50}, measures a fixed
+ * subset with the same number of issues per category: fast enough to iterate on a prompt with a local model (P3.6).
  *
  * @param dataset the dataset name, as written in reports and the experiment log
  * @param version the dataset version folder, for example {@code v1}
  * @param split {@code dev} or {@code test}
+ * @param perCategory how many issues of each category the subset takes, or {@code null} for the whole split
  * @param classifier the classifier name, for example {@code b0}
  */
-record EvalArguments(String dataset, String version, String split, String classifier) {
+record EvalArguments(String dataset, String version, String split, Integer perCategory, String classifier) {
 
     /** Only dev and test are measured; the train pool is for few-shot examples and kNN (EVALUATION §2.2). */
-    private static final Pattern DATASET = Pattern.compile("classification-(v\\d+)-(dev|test)");
+    private static final Pattern DATASET = Pattern.compile("classification-(v\\d+)-(dev|test)(?:-(\\d+))?");
+
+    private static final int CATEGORIES = Category.values().length;
 
     static EvalArguments from(ApplicationArguments arguments) {
         String dataset = required(arguments, "eval.dataset", "classification-v1-dev");
         String classifier = required(arguments, "eval.classifier", "b0");
         Matcher name = DATASET.matcher(dataset);
         if (!name.matches()) {
-            throw new IllegalArgumentException("--eval.dataset must look like classification-<version>-<dev|test>, "
-                    + "for example classification-v1-dev; got: " + dataset);
+            throw new IllegalArgumentException("--eval.dataset must look like classification-<version>-<dev|test>"
+                    + "[-<size>], for example classification-v1-dev or classification-v1-dev-50; got: " + dataset);
         }
-        return new EvalArguments(dataset, name.group(1), name.group(2), classifier);
+        Integer perCategory = null;
+        if (name.group(3) != null) {
+            int size = Integer.parseInt(name.group(3));
+            if (size == 0 || size % CATEGORIES != 0) {
+                throw new IllegalArgumentException("The subset size must be a multiple of " + CATEGORIES
+                        + ", the number of categories; got: " + size);
+            }
+            perCategory = size / CATEGORIES;
+        }
+        return new EvalArguments(dataset, name.group(1), name.group(2), perCategory, classifier);
     }
 
     /** The split file to measure, for example {@code <root>/v1/dev.csv}. */

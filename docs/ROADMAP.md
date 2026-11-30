@@ -11,13 +11,13 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 0. Foundations | 17 | 17 | 8–12 h |
 | 1. Data ingestion | 7 | 7 | 12–16 h |
 | 2. Ground truth and eval dataset | 6 | 6 | 10–14 h |
-| 3. LLM classification ⭐ | 9 | 5 | 14–18 h |
+| 3. LLM classification ⭐ | 9 | 6 | 14–18 h |
 | 4. Review UI | 6 | 0 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 0 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **35** | **≈ 100–140 h** |
+| **Core total** | **68** | **36** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -237,8 +237,29 @@ Design: [DESIGN §8](DESIGN.md#8-triage)
   - `ConfidenceRouter` makes a valid result with confidence at or above `triage.classification.auto-accept-threshold` `AUTO_ACCEPTED`, and any other valid result `NEEDS_REVIEW`. `INVALID_OUTPUT` stays as it is whatever the threshold. `TriageService` uses the router before saving.
   - **No threshold is set by default, so nothing is auto-accepted.** In P3.2, `llama3.2` said 1.0 for an injected answer, so a model's confidence means little until the dev split shows which threshold keeps 95% precision. A threshold outside 0–1 stops the app at startup.
   - `ConfidenceRouterTests` covers values at, above and below the threshold, no threshold, invalid output and out-of-range thresholds.
-- [ ] **P3.6 Eval, v1 → v3:** iterate the prompt on a fixed 50–100 issue subset of the **dev** split (fast enough on a CPU). Run the **test** split overnight, and only for v1 and the final version. Log every run. First raise the HTTP read timeout for model calls (see P3.1). Then set `triage.classification.auto-accept-threshold` from the dev coverage curve.
-  *Done when:* the README results table shows real numbers next to the baselines.
+- [x] **P3.6 Eval, v1 → v3:** iterate the prompt on a fixed 50–100 issue subset of the **dev** split (fast enough on a CPU). Run the **test** split overnight, and only for v1 and the final version. Log every run. First raise the HTTP read timeout for model calls (see P3.1). Then set `triage.classification.auto-accept-threshold` from the dev coverage curve.
+  *Done 2026-11-30:*
+  - **Eval for the LLM:**
+    - `--eval.classifier=llm` (`LlmClassifier`) measures the model through the app's `TriageClassifier`; `--triage.classification.prompt-version` picks the prompt.
+    - `classification-v1-dev-50` is a fixed subset with 10 issues per category (`DatasetSample`).
+    - An invalid answer or a failed call counts as **no answer**: a miss for its real category, never a prediction of another one.
+    - Reports show the invalid-output rate before and after the retry, and the run's calls, tokens, cost, models and p50/p95 latency, read from `llm_call` (`LlmUsage`).
+  - **Ollama's own client** (`OllamaClientConfiguration`) waits up to `triage.llm.read-timeout` (3 minutes) for an answer. The other HTTP clients keep 30 s.
+  - **Structured output:** `TriageOutputSchema` is sent through Spring AI's `StructuredOutputChatOptions`, so Ollama only produces valid JSON (`triage.classification.structured-output`, on by default). Rejected answers are logged at debug level.
+  - **Prompts v2 and v3** each got a golden file.
+  - **Results with `llama3.2` (3B), all in the experiment log:**
+    - On dev-50:
+      | Version | Macro-F1 |
+      |---|---:|
+      | v1 | 0.575 (30% invalid JSON) |
+      | v1 + schema | 0.620 (0% invalid) |
+      | v2 + schema | 0.545 |
+      | v3 + schema | 0.607 |
+      | B1 | 0.366 |
+    - The final setup is **v1 + schema**: 0.519 on the whole dev split, **0.502 on test** against B1's 0.302. The first version (v1 without the schema) scored 0.472 on test.
+    - INVALID is almost never predicted.
+  - **Threshold:** on the dev split no confidence threshold keeps 95% precision (1.0 gives 83%), so `auto-accept-threshold` stays unset and every result goes to review.
+  - The README results table shows both LLM rows next to the baselines.
 - [ ] **P3.7 Model comparison ($0):** run the same prompt on 2–3 local models of different sizes (e.g. ~1B, ~3B and, if RAM allows, ~7–8B). Compare macro-F1, coverage at 95% precision, p50/p95 latency and memory use. Choose the default and record it in ADR-0010. Hosted rows are added later (S9).
   *Done when:* the comparison table and ADR-0010 are committed.
 - [ ] **P3.8 Cost guardrails:** a content-hash cache, a daily budget cap in the gateway (it matters once the `cloud` profile is on), and cost metrics.

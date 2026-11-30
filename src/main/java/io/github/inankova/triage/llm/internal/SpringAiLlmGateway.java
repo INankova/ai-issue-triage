@@ -24,6 +24,7 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.StructuredOutputChatOptions;
 import org.springframework.stereotype.Component;
 
 /**
@@ -103,13 +104,31 @@ class SpringAiLlmGateway implements LlmGateway {
                 callId, text(response), model, inputTokens, outputTokens, cost, Duration.ofMillis(latencyMs));
     }
 
-    private static Prompt prompt(LlmRequest request) {
+    private Prompt prompt(LlmRequest request) {
         List<Message> messages = new ArrayList<>();
         if (!request.system().isEmpty()) {
             messages.add(new SystemMessage(request.system()));
         }
         messages.add(new UserMessage(request.user()));
-        return new Prompt(messages);
+        ChatOptions options = structuredOutputOptions(request.outputSchema());
+        return options == null ? new Prompt(messages) : new Prompt(messages, options);
+    }
+
+    /**
+     * The provider's own options with the JSON Schema added, or {@code null} when there is no schema or the provider
+     * can't enforce one. Starting from the default options keeps the configured model and temperature; Spring AI's
+     * {@link StructuredOutputChatOptions} is the provider-neutral way to set the schema (Ollama turns it into its
+     * {@code format} field).
+     */
+    private ChatOptions structuredOutputOptions(String schema) {
+        if (schema == null) {
+            return null;
+        }
+        ChatOptions defaults = chatModel.getDefaultOptions();
+        if (defaults != null && defaults.mutate() instanceof StructuredOutputChatOptions.Builder<?> builder) {
+            return builder.outputSchema(schema).build();
+        }
+        return null; // the prompt and the parser still ask for and check the shape
     }
 
     private long millisSince(Instant start) {

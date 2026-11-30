@@ -10,6 +10,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The golden test for prompt v1 (ROADMAP P3.2): the exact text the model sees for a made-up issue. A released prompt
@@ -48,14 +50,16 @@ class TriagePromptTests {
                 """.formatted(frames);
     }
 
-    @Test
-    void rendersV1ForAFixtureIssueExactlyAsTheGoldenFile() throws IOException {
-        LlmRequest request = TriagePrompt.load("v1").request(TITLE, fixtureBody());
+    /** One golden file per released version: {@code v1-golden.txt}, {@code v2-golden.txt}, ... */
+    @ParameterizedTest
+    @ValueSource(strings = {"v1", "v2", "v3"})
+    void rendersEachVersionForAFixtureIssueExactlyAsItsGoldenFile(String version) throws IOException {
+        LlmRequest request = TriagePrompt.load(version).request(TITLE, fixtureBody());
 
         String rendered = "=== system ===\n" + request.system() + "\n=== user ===\n" + request.user() + "\n";
-        assertThat(rendered).isEqualTo(resource("prompts/triage/v1-golden.txt"));
+        assertThat(rendered).isEqualTo(resource("prompts/triage/" + version + "-golden.txt"));
         assertThat(request.purpose()).isEqualTo("triage");
-        assertThat(request.promptVersion()).isEqualTo("v1");
+        assertThat(request.promptVersion()).isEqualTo(version);
     }
 
     @Test

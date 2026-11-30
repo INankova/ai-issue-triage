@@ -106,6 +106,25 @@ class ClassificationMetricsTests {
     }
 
     @Test
+    void countsAnIssueWithoutAnAnswerAsMissedButNotAsAPrediction() {
+        // Two bugs: one found, one where the model's output stayed invalid, so there is no answer.
+        List<EvalOutcome> outcomes =
+                List.of(new EvalOutcome(1, BUG, BUG, 0.9), new EvalOutcome(2, BUG, null, 0.0, OutputCheck.INVALID));
+
+        ClassificationMetrics metrics = ClassificationMetrics.of(outcomes);
+
+        assertThat(metrics.confusion().unanswered(BUG)).isEqualTo(1);
+        assertThat(metrics.confusion().total()).isEqualTo(2);
+        CategoryMetrics bug = metrics.forCategory(BUG);
+        assertThat(bug.expected()).isEqualTo(2); // the missed one still counts as a real bug
+        assertThat(bug.predicted()).isEqualTo(1); // but not as a prediction
+        assertThat(bug.precision()).isCloseTo(1.0, EXACT);
+        assertThat(bug.recall()).isCloseTo(0.5, EXACT);
+        assertThat(metrics.accuracy()).isCloseTo(0.5, EXACT);
+        assertThat(metrics.macroF1()).isCloseTo(2.0 / 3, EXACT); // only BUG appears
+    }
+
+    @Test
     void listsEveryCategoryInDeclaredOrder() {
         assertThat(ClassificationMetrics.of(EXAMPLE).categories())
                 .extracting(CategoryMetrics::category)

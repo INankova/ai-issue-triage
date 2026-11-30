@@ -166,23 +166,29 @@ If the LLM doesn't beat B2 on some category, **say so** in the README. Honest ne
 
 Precision, recall or F1 with nothing to divide by counts as 0. Macro-F1 averages over the categories that are expected or predicted at least once.
 
-**Built in P2.6:** the `eval` command (profile `eval`, class `EvalCommand`). It reads the dataset's issue numbers and labels from `src/test/resources/eval/<version>/`, the issue text from the database, and the train pool of the same version for classifiers that learn from it. `--eval.dataset` accepts only `dev` and `test` splits. `--eval.classifier` accepts `b0` and `b1` for now; `llm` and `--eval.prompt` come in Phase 3.
+**Built in P2.6:** the `eval` command (profile `eval`, class `EvalCommand`). It reads the dataset's issue numbers and labels from `src/test/resources/eval/<version>/`, the issue text from the database, and the train pool of the same version for classifiers that learn from it. `--eval.dataset` accepts only `dev` and `test` splits.
 
-Flag metrics and the invalid-output rate come in Phase 3, when a classifier first predicts them, and so do bootstrap intervals (§6).
+**Built in P3.6:**
+- **`--eval.classifier=llm`** measures the language model through the same `TriageClassifier` the app uses, with the same prompt, validation and retry. It saves nothing to `triage_result`. `--triage.classification.prompt-version=v2` picks the prompt.
+- **A size at the end of the dataset name**, as in `classification-v1-dev-50`, measures a fixed subset: the same number of issues per category (10 each for 50), picked with the dataset's seed. Every prompt version is measured on the same 50 issues, in minutes instead of half an hour.
+- **No answer:** an issue whose output stayed invalid after the retry, or whose model call failed, gets no category. It counts as a miss for its real category (lower recall), never as a prediction of another one, and it is never auto-accepted. The confusion matrix shows it in a "No answer" column. One failed call doesn't stop the run.
+- **Invalid-output rate before and after the retry**, and the failed calls, are in the report.
+- **Model calls:** for an LLM run, the report sums up the run's `llm_call` rows: calls, tokens, cost, and p50/p95 latency per call.
+
+Flag metrics (regression) and bootstrap intervals (§6) are still to come.
 
 ```powershell
 # Baselines (P2.6), $0, a few seconds each
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-dev --eval.classifier=b1"
 
-# Planned (Phase 3): dev split, local model
+# The local model on the dev-50 subset (P3.6): a few minutes per prompt version
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval,local" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-dev-50 --eval.classifier=llm --triage.classification.prompt-version=v1"
 
-.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval,local" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-dev --eval.classifier=llm --eval.prompt=v2"
-
-# Test split, local model (an overnight job on a CPU)
-.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval,local" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-test --eval.classifier=llm --eval.prompt=v3"
+# The test split with the local model (about an hour on a CPU): only for v1 and the final version
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval,local" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-test --eval.classifier=llm --triage.classification.prompt-version=v1"
 
 # Later, after stretch goal S9: hosted model (costs money: check the budget cap first)
-.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval,cloud" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-test --eval.classifier=llm --eval.prompt=v3"
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval,cloud" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-test --eval.classifier=llm --triage.classification.prompt-version=v3"
 ```
 
 Each run writes `report.json` and `summary.md` to `eval-output/<timestamp>-<classifier>-<dataset>/` (git-ignored). Summaries worth keeping are copied to `docs/eval-results/` and added to the experiment log below. The README headline table comes from the log.
@@ -201,9 +207,27 @@ Add one row per meaningful run. Never delete rows; bad results are part of the s
 | 2026-11-29 | classification-v1-dev | B1-keywords | – | – | 0.358 | 0% | – | $0 | – | Accuracy 39.0%. DOCUMENTATION is easy (F1 0.778), QUESTION almost never found (recall 5%). Title matches are right 68% of the time. [Summary](eval-results/2026-11-29-B1-keywords-classification-v1-dev.md) |
 | 2026-11-29 | classification-v1-test | B0-majority | – | – | 0.057 | 0% | – | $0 | – | Accuracy 16.7%. [Summary](eval-results/2026-11-29-B0-majority-classification-v1-test.md) |
 | 2026-11-29 | classification-v1-test | B1-keywords | – | – | 0.302 | 0% | – | $0 | – | Accuracy 30.7%. DOCUMENTATION F1 0.629, every other category below 0.25. Title matches are right 74% of the time. [Summary](eval-results/2026-11-29-B1-keywords-classification-v1-test.md) |
+| 2026-11-30 | classification-v1-dev-50 | B0-majority | – | – | 0.067 | 0% | – | $0 | – | The same 50 issues as the LLM rows below, for comparison. [Summary](eval-results/2026-11-30-B0-majority-classification-v1-dev-50.md) |
+| 2026-11-30 | classification-v1-dev-50 | B1-keywords | – | – | 0.366 | 0% | – | $0 | – | Accuracy 42.0%. [Summary](eval-results/2026-11-30-B1-keywords-classification-v1-dev-50.md) |
+| 2026-11-30 | classification-v1-dev-50 | LLM | llama3.2 (3B) | v1, free text | 0.575 | 6% | 30% → 8% | $0 | 8.3 s | Accuracy 62.0%. Most invalid answers left the rationale without quotes, and the retry didn't fix them; 4 issues got no answer. INVALID was never predicted. 65 calls. [Summary](eval-results/2026-11-30-LLM-v1-no-schema-classification-v1-dev-50.md) |
+| 2026-11-30 | classification-v1-dev-50 | LLM | llama3.2 (3B) | v1 + schema | **0.620** | 2% | 0% → 0% | $0 | 5.5 s | Accuracy 68.0%. The same prompt with the JSON Schema sent as structured output: no invalid answers, no retries, faster. INVALID still never predicted. [Summary](eval-results/2026-11-30-LLM-v1-schema-classification-v1-dev-50.md) |
+| 2026-11-30 | classification-v1-dev-50 | LLM | llama3.2 (3B) | v2 + schema | 0.545 | 4% | 0% → 0% | $0 | 7.4 s | Accuracy 60.0%. Wider INVALID definition, "an error alone is not a BUG", confidence bands. INVALID 3 of 10, but QUESTION fell to 0: 7 of 10 became INVALID. 37 of 50 answers still said 0.9. [Summary](eval-results/2026-11-30-LLM-v2-schema-classification-v1-dev-50.md) |
+| 2026-11-30 | classification-v1-dev-50 | LLM | llama3.2 (3B) | v3 + schema | 0.607 | 0% | 0% → 0% | $0 | 6.0 s | Accuracy 64.0%. v1 plus one rule: asking for help is a QUESTION, a problem caused outside Spring Boot is INVALID. Within noise of v1 + schema; INVALID 1 of 10. [Summary](eval-results/2026-11-30-LLM-v3-schema-classification-v1-dev-50.md) |
+| 2026-11-30 | classification-v1-dev | LLM | llama3.2 (3B) | v1 + schema (final) | 0.519 | 0% | 0% → 0% | $0 | 5.5 s | Accuracy 57.0% (B1: 0.358). The whole dev split, to pick the threshold: the best one, 1.0, keeps only 83% precision, so nothing is auto-accepted. INVALID 0 of 40 predicted; 26 INVALID and 17 QUESTION issues called BUG. 200 calls in 21 min. [Summary](eval-results/2026-11-30-LLM-v1-schema-classification-v1-dev.md) |
+| 2026-11-30 | classification-v1-test | LLM | llama3.2 (3B) | v1, free text (first) | 0.472 | 0% | 24% → 4% | $0 | 5.4 s | Accuracy 52.7% (B1: 0.302). 12 issues got no answer; 372 calls, as 72 needed the retry. INVALID 1 of 50. [Summary](eval-results/2026-11-30-LLM-v1-no-schema-classification-v1-test.md) |
+| 2026-11-30 | classification-v1-test | LLM | llama3.2 (3B) | v1 + schema (final) | **0.502** | 0% | 0% → 0% | $0 | 5.4 s | Accuracy 56.3%. Beats B1 by 0.20. ENHANCEMENT F1 0.750, DOCUMENTATION 0.732, QUESTION 0.524, BUG 0.466, INVALID 0.039. 300 calls in 40 min. [Summary](eval-results/2026-11-30-LLM-v1-schema-classification-v1-test.md) |
 
 **What the baselines say (P2.6):**
 - **The floor is very low.** On balanced dev, B0 scores macro-F1 0.067. B1's simple rules already reach 0.358 on dev and 0.302 on test. The LLM has to clearly beat 0.30 on test to be worth anything.
 - **DOCUMENTATION has clear words** ("docs", "typo", "reference guide"). The other categories don't. Most questions mention an exception or an error and look like bugs: dev has 14 QUESTION issues called BUG. That is the confusion an LLM should fix.
 - **Nothing reaches 95% precision.** Coverage at 95% is 0 for both baselines, so a human would still review every issue.
 - B1's rules were written before the first run and not changed after seeing any result, so the test numbers are honest.
+
+**What the first LLM runs say (P3.6, `llama3.2` 3B on a laptop CPU):**
+- **The LLM beats the keyword rules clearly:** macro-F1 0.502 on test against B1's 0.302. With 300 issues the margin is far larger than the noise (§6), at $0 and about 5 s per issue.
+- **Structured output was the biggest single win.** The same prompt v1 without the JSON Schema gave invalid JSON for 24–30% of first answers, mostly a rationale without quotes, and the retry didn't fix most of them. With the schema: none, no retries, and the same or better scores (test 0.472 → 0.502).
+- **Prompt wording barely moved this model.** v2 added a wider INVALID definition and confidence bands; v3 added one rule between QUESTION and INVALID. Neither beat v1 on dev-50, and v2 lost every QUESTION to INVALID. Prompt iteration stopped at v3; the final prompt is v1 with the schema.
+- **The hard boundary is BUG / QUESTION / INVALID.** INVALID is almost never predicted (1 of 50 on test), and most INVALID and many QUESTION issues are called BUG. In Spring Boot's labels these look alike: an "invalid" report and a "question" both describe an error the author ran into, and many questions carry `status: invalid` too. DOCUMENTATION and ENHANCEMENT are easy (F1 ≈ 0.75).
+- **Confidence is not calibrated.** Almost every answer says 0.8, 0.9 or 1.0. On the full dev split even the 1.0 answers are right only 83% of the time, so **no threshold reaches 95% precision** and `auto-accept-threshold` stays unset: every result goes to review. Larger models (P3.7) and a kNN cross-check (DESIGN §8.5, step 4) are the next things to try.
+- **dev-50 was optimistic:** v1 + schema scored 0.620 on the 50 issues but 0.519 on the whole dev split. 50 issues are good for spotting large effects such as invalid JSON, not small ones.
+- Only dev was used to choose; test ran once for the first version and once for the final one.

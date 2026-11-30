@@ -57,4 +57,35 @@ class EvalRunnerTests {
         assertThatIllegalArgumentException().isThrownBy(() -> new Prediction(BUG, Double.NaN));
         assertThat(new Prediction(BUG, 1.0).confidence()).isEqualTo(1.0);
     }
+
+    @Test
+    void recordsAnIssueWithoutAnAnswerAndWhy() {
+        Classifier failing = new Classifier() {
+            @Override
+            public String name() {
+                return "failing";
+            }
+
+            @Override
+            public Prediction classify(IssueText issue) {
+                return Prediction.noAnswer(OutputCheck.INVALID);
+            }
+        };
+
+        List<EvalOutcome> outcomes =
+                EvalRunner.run(failing, List.of(new EvalCase(101, BUG, new IssueText("Startup fails", ""))));
+
+        assertThat(outcomes).containsExactly(new EvalOutcome(101, BUG, null, 0.0, OutputCheck.INVALID));
+        assertThat(outcomes.getFirst().correct()).isFalse();
+    }
+
+    @Test
+    void allowsNoCategoryOnlyForAMissingAnswer() {
+        assertThat(new Prediction(BUG, 0.7, OutputCheck.VALID_AFTER_RETRY).check())
+                .isEqualTo(OutputCheck.VALID_AFTER_RETRY);
+        assertThat(Prediction.noAnswer(OutputCheck.CALL_FAILED).category()).isNull();
+        assertThatIllegalArgumentException().isThrownBy(() -> Prediction.noAnswer(OutputCheck.VALID));
+        assertThatIllegalArgumentException().isThrownBy(() -> new Prediction(null, 0.5, OutputCheck.VALID));
+        assertThatIllegalArgumentException().isThrownBy(() -> new Prediction(BUG, 0.5, OutputCheck.INVALID));
+    }
 }

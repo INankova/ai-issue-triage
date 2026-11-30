@@ -46,10 +46,15 @@ Details: [docs/DESIGN.md](docs/DESIGN.md)
 | Majority-class baseline | n/a | 0.057 | 0% | $0 | n/a |
 | Keyword baseline | n/a | 0.302 | 0% | $0 | n/a |
 | kNN over embeddings | embedding model | | | | |
-| LLM, prompt v1 | | | | | |
-| LLM, final prompt | | | | | |
+| LLM, prompt v1, free-text JSON | llama3.2 3B, local CPU | 0.472 | 0% | $0 | 5.4 s |
+| LLM, final: prompt v1 + structured output | llama3.2 3B, local CPU | **0.502** | 0% | $0 | 5.4 s |
 
 How these numbers are produced: [docs/EVALUATION.md](docs/EVALUATION.md)
+
+What they say so far ([details](docs/EVALUATION.md#8-experiment-log)):
+- A small local model beats the keyword rules clearly, at $0.
+- Making the model follow a JSON Schema (structured output) did more than any prompt rewording: invalid answers went from 24% to 0%.
+- The model can't yet tell a real bug from a user's own problem: INVALID is almost never predicted, and its confidence isn't calibrated. No threshold keeps 95% precision, so every result still goes to a human. Larger models are next.
 
 ## Tech stack
 

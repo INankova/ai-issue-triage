@@ -258,7 +258,11 @@ A model's self-reported confidence is a weak signal, because LLMs tend to be ove
 3. Report **coverage at 95% precision**: the share of issues that can be auto-accepted while keeping 95% precision. This is the metric a real team would care about.
 4. An optional stronger signal: when the LLM and the kNN baseline ([EVALUATION §4](EVALUATION.md)) disagree, send the issue to review.
 
-`ConfidenceRouter` applies the threshold from `triage.classification.auto-accept-threshold`. A valid result at or above it is `AUTO_ACCEPTED`, a valid result below it is `NEEDS_REVIEW`, and invalid output stays `INVALID_OUTPUT`. The property has no default, so nothing is auto-accepted until step 2 has picked a value (P3.6).
+`ConfidenceRouter` applies the threshold from `triage.classification.auto-accept-threshold`. A valid result at or above it is `AUTO_ACCEPTED`, a valid result below it is `NEEDS_REVIEW`, and invalid output stays `INVALID_OUTPUT`. The property has no default, so nothing is auto-accepted until step 2 has picked a value.
+
+**P3.6 result:** with `llama3.2` and the final prompt, no threshold reaches 95% precision on the dev split. The best one, 1.0, keeps only 83%. So the threshold stays unset and every result goes to review. The step is repeated for each new model (P3.7).
+
+**Structured output (P3.6):** the request carries the JSON Schema of the answer (`TriageOutputSchema`). The gateway passes it on through Spring AI's provider-neutral `StructuredOutputChatOptions`, and Ollama then only produces JSON of that shape. On dev-50 this took invalid first answers from 30% to 0%, without a prompt change. It is on by default (`triage.classification.structured-output`); the parser still checks every answer.
 
 ## 9. Duplicate detection
 
