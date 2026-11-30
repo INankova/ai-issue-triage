@@ -130,7 +130,7 @@ class IssueTriageIntegrationTests {
         assertThat(model.prompts.getFirst().getUserMessage().getText())
                 .contains("<title>Startup fails after upgrade</title>")
                 .contains("After upgrading to 3.5.0 the app no longer starts.");
-        assertThat(saved.status()).isEqualTo(TriageStatus.NEEDS_REVIEW); // routing by confidence comes in P3.5
+        assertThat(saved.status()).isEqualTo(TriageStatus.NEEDS_REVIEW); // no auto-accept threshold is set
         StoredRow row = row(saved.id());
         assertThat(row.issueId()).isEqualTo(issueId(101));
         assertThat(row.category()).isEqualTo("BUG");

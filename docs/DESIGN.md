@@ -258,6 +258,8 @@ A model's self-reported confidence is a weak signal, because LLMs tend to be ove
 3. Report **coverage at 95% precision**: the share of issues that can be auto-accepted while keeping 95% precision. This is the metric a real team would care about.
 4. An optional stronger signal: when the LLM and the kNN baseline ([EVALUATION §4](EVALUATION.md)) disagree, send the issue to review.
 
+`ConfidenceRouter` applies the threshold from `triage.classification.auto-accept-threshold`. A valid result at or above it is `AUTO_ACCEPTED`, a valid result below it is `NEEDS_REVIEW`, and invalid output stays `INVALID_OUTPUT`. The property has no default, so nothing is auto-accepted until step 2 has picked a value (P3.6).
+
 ## 9. Duplicate detection
 
 The design is two-stage: cheap retrieval first, an expensive judgement only on a handful of candidates.
