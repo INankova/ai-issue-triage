@@ -1,6 +1,7 @@
 package io.github.inankova.triage.triage.internal;
 
 import io.github.inankova.triage.llm.LlmRequest;
+import io.github.inankova.triage.triage.TriageClassifier;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -19,7 +20,8 @@ import java.nio.charset.StandardCharsets;
  */
 final class TriagePrompt {
 
-    static final String PURPOSE = "triage";
+    /** Model calls for triage are logged under this purpose. */
+    static final String PURPOSE = TriageClassifier.PURPOSE;
 
     private final String version;
 

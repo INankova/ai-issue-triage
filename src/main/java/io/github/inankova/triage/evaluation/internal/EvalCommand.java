@@ -4,17 +4,25 @@ import io.github.inankova.triage.evaluation.Baselines;
 import io.github.inankova.triage.evaluation.Classifier;
 import io.github.inankova.triage.evaluation.DatasetFiles;
 import io.github.inankova.triage.evaluation.DatasetRow;
+import io.github.inankova.triage.evaluation.DatasetSample;
 import io.github.inankova.triage.evaluation.EvalCase;
 import io.github.inankova.triage.evaluation.EvalOutcome;
 import io.github.inankova.triage.evaluation.EvalReport;
 import io.github.inankova.triage.evaluation.EvalRunner;
 import io.github.inankova.triage.evaluation.IssueText;
+import io.github.inankova.triage.evaluation.LlmClassifier;
+import io.github.inankova.triage.evaluation.Prediction;
 import io.github.inankova.triage.evaluation.ReportFiles;
+import io.github.inankova.triage.evaluation.SplitPlan;
 import io.github.inankova.triage.issues.Issue;
 import io.github.inankova.triage.issues.IssueRepository;
+import io.github.inankova.triage.llm.LlmUsage;
+import io.github.inankova.triage.llm.LlmUsageSummary;
+import io.github.inankova.triage.triage.TriageClassifier;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -32,16 +40,17 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 /**
- * The eval command (EVALUATION §7, ROADMAP P2.6). It exists only with the {@code eval} profile, which turns the web
- * server off, so the app runs one evaluation and exits:
+ * The eval command (EVALUATION §7, ROADMAP P2.6, P3.6). It exists only with the {@code eval} profile, which turns the
+ * web server off, so the app runs one evaluation and exits:
  *
  * <pre>
  * .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-dev --eval.classifier=b1"
+ * .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval,local" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-dev-50 --eval.classifier=llm --triage.classification.prompt-version=v1"
  * </pre>
  *
  * <p>It reads the dataset's issue numbers and expected labels from {@code src/test/resources/eval}, the issue text from
  * the database, runs the classifier and writes {@code report.json} and {@code summary.md} to a new folder under
- * {@code eval-output/} (git-ignored).
+ * {@code eval-output/} (git-ignored). For the language model it also sums up the logged calls of the run.
  */
 @Component
 @Profile("eval")
@@ -59,12 +68,21 @@ class EvalCommand implements ApplicationRunner {
     private static final DateTimeFormatter FOLDER_TIME =
             DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC);
 
+    /** A long model run logs how far it got every this many issues. */
+    private static final int PROGRESS_EVERY = 10;
+
     private final IssueRepository issues;
+
+    private final TriageClassifier triage;
+
+    private final LlmUsage llmUsage;
 
     private final Clock clock;
 
-    EvalCommand(IssueRepository issues, Clock clock) {
+    EvalCommand(IssueRepository issues, TriageClassifier triage, LlmUsage llmUsage, Clock clock) {
         this.issues = issues;
+        this.triage = triage;
+        this.llmUsage = llmUsage;
         this.clock = clock;
     }
 
@@ -73,22 +91,30 @@ class EvalCommand implements ApplicationRunner {
         EvalArguments arguments = EvalArguments.from(args);
         List<DatasetRow> train = DatasetFiles.readSplit(arguments.trainFile(DATASETS));
         List<DatasetRow> rows = DatasetFiles.readSplit(arguments.datasetFile(DATASETS));
-        Classifier classifier = Baselines.create(arguments.classifier(), train);
+        if (arguments.perCategory() != null) {
+            rows = DatasetSample.stratified(rows, arguments.perCategory(), SplitPlan.V1.seed());
+        }
+        boolean usesModel = arguments.classifier().equalsIgnoreCase("llm");
+        Classifier classifier = usesModel ? new LlmClassifier(triage) : Baselines.create(arguments.classifier(), train);
         List<EvalCase> cases = casesFor(rows);
 
         Instant startedAt = clock.instant().truncatedTo(ChronoUnit.SECONDS); // seconds are precise enough for a report
         log.info("Evaluating {} on {} ({} issues)", classifier.name(), arguments.dataset(), cases.size());
-        List<EvalOutcome> outcomes = EvalRunner.run(classifier, cases);
-        EvalReport report = EvalReport.of(arguments.dataset(), classifier.name(), startedAt, outcomes);
+        List<EvalOutcome> outcomes = EvalRunner.run(withProgress(classifier, cases.size(), startedAt), cases);
+        LlmUsageSummary usage =
+                usesModel ? llmUsage.summarize(TriageClassifier.PURPOSE, startedAt, clock.instant()) : null;
+        EvalReport report = EvalReport.of(arguments.dataset(), classifier.name(), startedAt, outcomes, usage);
         Path folder =
                 OUTPUT.resolve(FOLDER_TIME.format(startedAt) + "-" + classifier.name() + "-" + arguments.dataset());
         ReportFiles.write(report, folder);
 
         log.info(
-                "Macro-F1 {}, accuracy {}, coverage at 95% precision {}; report in {}",
+                "Macro-F1 {}, accuracy {}, coverage at 95% precision {}, invalid output {} / {}; report in {}",
                 decimal(report.metrics().macroF1()),
                 decimal(report.metrics().accuracy()),
                 decimal(report.coverageAt95()),
+                decimal(report.invalidBeforeRetry()),
+                decimal(report.invalidAfterRetry()),
                 folder.toAbsolutePath());
     }
 
@@ -110,6 +136,33 @@ class EvalCommand implements ApplicationRunner {
                             row.number(), row.truth().category(), new IssueText(issue.getTitle(), issue.getBody()));
                 })
                 .toList();
+    }
+
+    /** The same classifier, logging every {@value #PROGRESS_EVERY} issues how far the run got and how long it took. */
+    private Classifier withProgress(Classifier classifier, int total, Instant startedAt) {
+        return new Classifier() {
+
+            private int done;
+
+            @Override
+            public String name() {
+                return classifier.name();
+            }
+
+            @Override
+            public Prediction classify(IssueText issue) {
+                Prediction prediction = classifier.classify(issue);
+                done++;
+                if (done % PROGRESS_EVERY == 0 || done == total) {
+                    log.info(
+                            "{} of {} issues done in {} min",
+                            done,
+                            total,
+                            Duration.between(startedAt, clock.instant()).toMinutes());
+                }
+                return prediction;
+            }
+        };
     }
 
     private static String decimal(double value) {

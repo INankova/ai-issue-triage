@@ -5,7 +5,9 @@ import static io.github.inankova.triage.issues.Category.QUESTION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
+import io.github.inankova.triage.llm.LlmUsageSummary;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -50,8 +52,41 @@ class ReportFilesTests {
                 .contains("| Coverage at 95% precision | 50.0% (threshold 0.800) |")
                 .contains("| BUG | 2 | 3 | 2 | 0.667 | 1.000 | 0.800 |")
                 .contains("| QUESTION | 2 | 1 | 1 | 1.000 | 0.500 | 0.667 |")
-                .contains("| QUESTION | 1 | 0 | 0 | 1 | 0 |") // confusion matrix row: one QUESTION called a BUG
-                .contains("| 0.600 | 3 | 75.0% | 0.667 |"); // coverage curve point
+                // Confusion matrix row: one QUESTION called a BUG; the last column counts issues without an answer.
+                .contains("| QUESTION | 1 | 0 | 0 | 1 | 0 | 0 |")
+                .contains("| 0.600 | 3 | 75.0% | 0.667 |") // coverage curve point
+                .doesNotContain("Invalid output") // a classifier that always answers needs no such rows
+                .doesNotContain("## Model calls");
+    }
+
+    @Test
+    void showsHowOftenTheModelsOutputWasInvalidAndWhatTheCallsCost() throws IOException {
+        // Four issues: one fine at once, one fine after the retry, one invalid twice, one whose call failed.
+        EvalReport report = EvalReport.of(
+                "classification-v1-dev-50",
+                "LLM-v1",
+                Instant.parse("2026-11-30T10:00:00Z"),
+                List.of(
+                        new EvalOutcome(101, BUG, BUG, 0.9),
+                        new EvalOutcome(102, BUG, BUG, 0.8, OutputCheck.VALID_AFTER_RETRY),
+                        new EvalOutcome(103, QUESTION, null, 0.0, OutputCheck.INVALID),
+                        new EvalOutcome(104, QUESTION, null, 0.0, OutputCheck.CALL_FAILED)),
+                new LlmUsageSummary("llama3.2", 5, 1, 3500, 300, new BigDecimal("0"), 7200.0, 15100.0));
+
+        ReportFiles.write(report, folder);
+
+        assertThat(Files.readString(folder.resolve("summary.md")))
+                .contains("| Invalid output before / after the retry | 50.0% / 25.0% |")
+                .contains("| Failed model calls | 1 of 4 |")
+                .contains(
+                        "| Expected \\ Predicted | BUG | ENHANCEMENT | DOCUMENTATION | QUESTION | INVALID | No answer |")
+                .contains("| QUESTION | 0 | 0 | 0 | 0 | 0 | 2 |")
+                .contains("## Model calls")
+                .contains("| Model | llama3.2 |")
+                .contains("| Calls | 5 (1 failed) |")
+                .contains("| Tokens in / out | 3,500 / 300 |")
+                .contains("| Latency per call p50 / p95 | 7.2 s / 15.1 s |")
+                .contains("| Cost | $0.0000 |");
     }
 
     @Test

@@ -14,7 +14,11 @@ public final class EvalRunner {
         for (EvalCase evalCase : cases) {
             Prediction prediction = classifier.classify(evalCase.text());
             outcomes.add(new EvalOutcome(
-                    evalCase.number(), evalCase.expected(), prediction.category(), prediction.confidence()));
+                    evalCase.number(),
+                    evalCase.expected(),
+                    prediction.category(),
+                    prediction.confidence(),
+                    prediction.check()));
         }
         return outcomes;
     }

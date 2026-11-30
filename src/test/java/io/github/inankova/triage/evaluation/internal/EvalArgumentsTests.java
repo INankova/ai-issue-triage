@@ -28,6 +28,24 @@ class EvalArgumentsTests {
     }
 
     @Test
+    void acceptsAFixedSubsetOfASplitBySize() {
+        EvalArguments arguments = parse("--eval.dataset=classification-v1-dev-50", "--eval.classifier=llm");
+
+        assertThat(arguments.datasetFile(Path.of("eval"))).isEqualTo(Path.of("eval", "v1", "dev.csv"));
+        assertThat(arguments.perCategory()).isEqualTo(10); // 50 issues over 5 categories
+        assertThat(parse("--eval.dataset=classification-v1-dev", "--eval.classifier=b0")
+                        .perCategory())
+                .isNull(); // the whole split
+    }
+
+    @Test
+    void needsASubsetSizeThatSplitsEvenlyOverTheCategories() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> parse("--eval.dataset=classification-v1-dev-52", "--eval.classifier=llm"))
+                .withMessageContaining("multiple of 5");
+    }
+
+    @Test
     void needsBothOptions() {
         assertThatIllegalArgumentException()
                 .isThrownBy(() -> parse("--eval.classifier=b0"))
@@ -42,7 +60,7 @@ class EvalArgumentsTests {
         // The train pool is for few-shot examples and kNN, not for measuring.
         assertThatIllegalArgumentException()
                 .isThrownBy(() -> parse("--eval.dataset=classification-v1-train", "--eval.classifier=b0"))
-                .withMessageContaining("classification-<version>-<dev|test>");
+                .withMessageContaining("classification-<version>-<dev|test>[-<size>]");
     }
 
     private static EvalArguments parse(String... args) {

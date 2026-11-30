@@ -102,10 +102,39 @@ class LlmTriageClassifierTests {
                 .isThrownBy(() -> classifier(down).classify("Startup fails", "Stack trace below"));
     }
 
+    @Test
+    void sendsTheOutputSchemaWithEveryAttemptByDefault() {
+        ScriptedGateway gateway = new ScriptedGateway(OUT_OF_RANGE, GOOD);
+
+        classifier(gateway).classify("Startup fails", "Stack trace below");
+
+        assertThat(gateway.requests)
+                .extracting(LlmRequest::outputSchema)
+                .containsExactly(TriageOutputSchema.JSON, TriageOutputSchema.JSON);
+    }
+
+    @Test
+    void sendsNoSchemaWhenStructuredOutputIsOff() {
+        ScriptedGateway gateway = new ScriptedGateway(GOOD);
+
+        classifier(gateway, new TriageProperties("v1", null, false)).classify("Startup fails", "Stack trace below");
+
+        assertThat(gateway.requests.getFirst().outputSchema()).isNull();
+    }
+
+    @Test
+    void namesThePromptVersionInUse() {
+        assertThat(classifier(new ScriptedGateway()).promptVersion()).isEqualTo("v1");
+    }
+
     private static LlmTriageClassifier classifier(LlmGateway gateway) {
+        return classifier(gateway, new TriageProperties("v1", null, null));
+    }
+
+    private static LlmTriageClassifier classifier(LlmGateway gateway, TriageProperties properties) {
         return new LlmTriageClassifier(
                 gateway,
                 new TriageAnswerParser(Validation.buildDefaultValidatorFactory().getValidator()),
-                new TriageProperties("v1", null));
+                properties);
     }
 }

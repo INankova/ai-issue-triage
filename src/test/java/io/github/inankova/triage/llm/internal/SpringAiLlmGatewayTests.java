@@ -26,6 +26,8 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.StructuredOutputChatOptions;
+import org.springframework.ai.ollama.api.OllamaChatOptions;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
@@ -42,10 +44,13 @@ class SpringAiLlmGatewayTests {
     private static final Instant NOW = Instant.parse("2026-11-30T09:00:00Z");
 
     /** Local models are free. */
-    private static final LlmProperties LOCAL = new LlmProperties("ollama", BigDecimal.ZERO, BigDecimal.ZERO);
+    private static final LlmProperties LOCAL = new LlmProperties("ollama", BigDecimal.ZERO, BigDecimal.ZERO, null);
 
     private static final LlmRequest REQUEST =
             new LlmRequest("smoke", "v1", "You answer with one word.", "Reply with the word pong.");
+
+    private static final String SCHEMA = """
+            {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"]}""";
 
     private final JdbcClient jdbc;
 
@@ -78,7 +83,7 @@ class SpringAiLlmGatewayTests {
     void logsEveryCallWithTokensCostAndLatency() {
         // A hosted model at $2 per million input tokens and $10 per million output tokens:
         // 1,500 × 2 / 1,000,000 + 200 × 10 / 1,000,000 = 0.003 + 0.002 = $0.005.
-        LlmProperties hosted = new LlmProperties("anthropic", new BigDecimal("2"), new BigDecimal("10"));
+        LlmProperties hosted = new LlmProperties("anthropic", new BigDecimal("2"), new BigDecimal("10"), null);
 
         LlmResponse response =
                 gateway(modelAnswering(() -> pong(1500, 200)), hosted).chat(REQUEST);
@@ -104,6 +109,30 @@ class SpringAiLlmGatewayTests {
 
         assertThat(prompts.getFirst().getInstructions()).hasSize(1);
         assertThat(prompts.getFirst().getUserMessage().getText()).isEqualTo("Say pong.");
+    }
+
+    @Test
+    void holdsTheAnswerToTheSchemaWhenTheProviderSupportsIt() {
+        ChatModel ollama = modelAnswering(
+                () -> pong(10, 1),
+                OllamaChatOptions.builder().model("llama3.2").temperature(0.0).build());
+
+        gateway(ollama, LOCAL).chat(REQUEST.withOutputSchema(SCHEMA));
+
+        ChatOptions options = prompts.getFirst().getOptions();
+        assertThat(options).isInstanceOf(StructuredOutputChatOptions.class);
+        assertThat(((StructuredOutputChatOptions) options).getOutputSchema()).contains("\"answer\"");
+        assertThat(options.getModel()).isEqualTo("llama3.2"); // the configured options are kept
+        assertThat(options.getTemperature()).isEqualTo(0.0);
+    }
+
+    @Test
+    void sendsTheRequestWithoutTheSchemaWhenTheProviderCannotEnforceIt() {
+        gateway(modelAnswering(() -> pong(10, 1)), LOCAL).chat(REQUEST.withOutputSchema(SCHEMA));
+
+        assertThat(prompts.getFirst().getOptions() instanceof StructuredOutputChatOptions)
+                .isFalse();
+        assertThat(prompts.getFirst().getUserMessage().getText()).isEqualTo("Reply with the word pong.");
     }
 
     @Test
@@ -143,10 +172,14 @@ class SpringAiLlmGatewayTests {
     }
 
     /**
-     * A stubbed model configured as {@code llama3.2}. It records the prompt, takes 1.5 seconds of test time, then
-     * returns or throws whatever {@code answer} does.
+     * A stubbed model configured as {@code llama3.2}, with plain options that can't hold a schema. It records the
+     * prompt, takes 1.5 seconds of test time, then returns or throws whatever {@code answer} does.
      */
     private ChatModel modelAnswering(Supplier<ChatResponse> answer) {
+        return modelAnswering(answer, ChatOptions.builder().model("llama3.2").build());
+    }
+
+    private ChatModel modelAnswering(Supplier<ChatResponse> answer, ChatOptions defaults) {
         return new ChatModel() {
             @Override
             public ChatResponse call(Prompt prompt) {
@@ -157,7 +190,7 @@ class SpringAiLlmGatewayTests {
 
             @Override
             public ChatOptions getDefaultOptions() {
-                return ChatOptions.builder().model("llama3.2").build();
+                return defaults;
             }
         };
     }

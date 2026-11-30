@@ -16,3 +16,5 @@ triage:
     provider: ollama
     input-price-per-million: 0
     output-price-per-million: 0
+    # A local model on a CPU can take a minute for a long issue; the app's other HTTP clients give up after 30 s.
+    read-timeout: 3m

@@ -40,9 +40,7 @@ public final class ReportFiles {
 
                 | Metric | Value |
                 |---|---:|
-                | **Macro-F1** | %s |
-                | Accuracy | %s (%d of %d) |
-                | Coverage at 95%% precision | %s |
+                %s
 
                 ## Per category
 
@@ -63,19 +61,68 @@ public final class ReportFiles {
                 | Threshold | Accepted | Coverage | Precision |
                 |---:|---:|---:|---:|
                 %s
-                """,
+                %s""",
                 report.classifier(),
                 report.dataset(),
                 report.startedAt(),
                 metrics.total(),
-                decimal(metrics.macroF1()),
-                percent(metrics.accuracy()),
-                metrics.correct(),
-                metrics.total(),
-                coverageAtTarget(report),
+                metricRows(report),
                 categoryRows(metrics),
                 confusionTable(metrics.confusion()),
-                coverageRows(report.coverage()));
+                coverageRows(report.coverage()),
+                usageSection(report));
+    }
+
+    /** The headline numbers; a run that called a model also shows how usable its outputs were. */
+    private static String metricRows(EvalReport report) {
+        ClassificationMetrics metrics = report.metrics();
+        StringJoiner rows = new StringJoiner("\n");
+        rows.add("| **Macro-F1** | " + decimal(metrics.macroF1()) + " |");
+        rows.add(String.format(
+                Locale.ROOT,
+                "| Accuracy | %s (%d of %d) |",
+                percent(metrics.accuracy()),
+                metrics.correct(),
+                metrics.total()));
+        rows.add("| Coverage at 95% precision | " + coverageAtTarget(report) + " |");
+        boolean anyUnusable = report.validAfterRetry() + report.invalid() + report.callFailed() > 0;
+        if (report.usage() != null || anyUnusable) {
+            rows.add("| Invalid output before / after the retry | " + percent(report.invalidBeforeRetry()) + " / "
+                    + percent(report.invalidAfterRetry()) + " |");
+            rows.add("| Failed model calls | " + report.callFailed() + " of " + metrics.total() + " |");
+        }
+        return rows.toString();
+    }
+
+    /** What the model calls used, measured from {@code llm_call}; empty for a classifier that calls no model. */
+    private static String usageSection(EvalReport report) {
+        if (report.usage() == null) {
+            return "";
+        }
+        return String.format(
+                Locale.ROOT,
+                """
+
+                ## Model calls
+
+                Measured from `llm_call`, retries included.
+
+                | Measure | Value |
+                |---|---:|
+                | Model | %s |
+                | Calls | %d (%d failed) |
+                | Tokens in / out | %,d / %,d |
+                | Latency per call p50 / p95 | %.1f s / %.1f s |
+                | Cost | $%.4f |
+                """,
+                report.usage().models(),
+                report.usage().calls(),
+                report.usage().failed(),
+                report.usage().inputTokens(),
+                report.usage().outputTokens(),
+                report.usage().p50LatencyMs() / 1000,
+                report.usage().p95LatencyMs() / 1000,
+                report.usage().costUsd());
     }
 
     /** For example "50.0% (threshold 0.800)". */
@@ -110,6 +157,8 @@ public final class ReportFiles {
             header.add(predicted.name());
             separator.add("---:");
         }
+        header.add("No answer"); // invalid output or a failed call
+        separator.add("---:");
         StringJoiner table = new StringJoiner("\n");
         table.add(header.toString()).add(separator.toString());
         for (Category expected : Category.values()) {
@@ -118,6 +167,7 @@ public final class ReportFiles {
             for (Category predicted : Category.values()) {
                 row.add(String.valueOf(matrix.count(expected, predicted)));
             }
+            row.add(String.valueOf(matrix.unanswered(expected)));
             table.add(row.toString());
         }
         return table.toString();

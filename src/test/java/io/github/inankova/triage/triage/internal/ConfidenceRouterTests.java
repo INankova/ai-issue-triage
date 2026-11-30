@@ -36,7 +36,7 @@ class ConfidenceRouterTests {
     @Test
     void sendsEveryResultToReviewWhenNoThresholdIsSet() {
         // The default until P3.6 picks a threshold on the dev split: a model can say 1.0 and be wrong.
-        ConfidenceRouter router = new ConfidenceRouter(new TriageProperties("v1", null));
+        ConfidenceRouter router = new ConfidenceRouter(new TriageProperties("v1", null, null));
 
         assertThat(router.route(valid(1.0))).isEqualTo(NEEDS_REVIEW);
     }
@@ -46,20 +46,20 @@ class ConfidenceRouterTests {
         TriageOutcome invalid = new InvalidOutput("the answer contains no JSON object", 2, "llama3.2", "v1", 2);
 
         assertThat(routerWithThreshold(0.0).route(invalid)).isEqualTo(INVALID_OUTPUT);
-        assertThat(new ConfidenceRouter(new TriageProperties("v1", null)).route(invalid))
+        assertThat(new ConfidenceRouter(new TriageProperties("v1", null, null)).route(invalid))
                 .isEqualTo(INVALID_OUTPUT);
     }
 
     @Test
     void refusesAThresholdOutsideZeroToOne() {
         assertThatIllegalArgumentException()
-                .isThrownBy(() -> new TriageProperties("v1", 1.5))
+                .isThrownBy(() -> new TriageProperties("v1", 1.5, null))
                 .withMessageContaining("auto-accept-threshold");
-        assertThatIllegalArgumentException().isThrownBy(() -> new TriageProperties("v1", -0.1));
+        assertThatIllegalArgumentException().isThrownBy(() -> new TriageProperties("v1", -0.1, null));
     }
 
     private static ConfidenceRouter routerWithThreshold(double threshold) {
-        return new ConfidenceRouter(new TriageProperties("v1", threshold));
+        return new ConfidenceRouter(new TriageProperties("v1", threshold, null));
     }
 
     private static Valid valid(double confidence) {
