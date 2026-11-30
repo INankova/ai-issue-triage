@@ -159,10 +159,16 @@ If the LLM doesn't beat B2 on some category, **say so** in the README. Honest ne
 
 Precision, recall or F1 with nothing to divide by counts as 0. Macro-F1 averages over the categories that are expected or predicted at least once.
 
-The `eval` command, which reads a dataset file and the issue text from the database, comes in P2.6 together with the first classifiers. Until then the interface below is a plan. Flag metrics and the invalid-output rate come in Phase 3, when a classifier first predicts them, and so do bootstrap intervals (§6).
+**Built in P2.6:** the `eval` command (profile `eval`, class `EvalCommand`). It reads the dataset's issue numbers and labels from `src/test/resources/eval/<version>/`, the issue text from the database, and the train pool of the same version for classifiers that learn from it. `--eval.dataset` accepts only `dev` and `test` splits. `--eval.classifier` accepts `b0` and `b1` for now; `llm` and `--eval.prompt` come in Phase 3.
+
+Flag metrics and the invalid-output rate come in Phase 3, when a classifier first predicts them, and so do bootstrap intervals (§6).
 
 ```powershell
-# Dev split, local model
+# Baselines (P2.6), $0, a few seconds each
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-dev --eval.classifier=b1"
+
+# Planned (Phase 3): dev split, local model
+
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval,local" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-dev --eval.classifier=llm --eval.prompt=v2"
 
 # Test split, local model (an overnight job on a CPU)
@@ -172,7 +178,7 @@ The `eval` command, which reads a dataset file and the issue text from the datab
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval,cloud" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-test --eval.classifier=llm --eval.prompt=v3"
 ```
 
-Each run writes `eval-output/<timestamp>/report.json` and `summary.md` (git-ignored). Summaries worth keeping are copied to `docs/eval-results/` and added to the experiment log below. The README headline table comes from the log.
+Each run writes `report.json` and `summary.md` to `eval-output/<timestamp>-<classifier>-<dataset>/` (git-ignored). Summaries worth keeping are copied to `docs/eval-results/` and added to the experiment log below. The README headline table comes from the log.
 
 **In CI:**
 - `./mvnw verify` tests the eval *code* (metrics math, dataset loading) with a fake classifier.
@@ -184,4 +190,13 @@ Add one row per meaningful run. Never delete rows; bad results are part of the s
 
 | Date | Dataset | Classifier | Model | Prompt | Macro-F1 | Coverage @95% P | Invalid % | $ / 1k issues | p50 latency | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|
-| | | | | | | | | | | *(first rows come in P2.6)* |
+| 2026-11-29 | classification-v1-dev | B0-majority | – | – | 0.067 | 0% | – | $0 | – | Always INVALID, the most common train category (36%). Accuracy 20.0%. [Summary](eval-results/2026-11-29-B0-majority-classification-v1-dev.md) |
+| 2026-11-29 | classification-v1-dev | B1-keywords | – | – | 0.358 | 0% | – | $0 | – | Accuracy 39.0%. DOCUMENTATION is easy (F1 0.778), QUESTION almost never found (recall 5%). Title matches are right 68% of the time. [Summary](eval-results/2026-11-29-B1-keywords-classification-v1-dev.md) |
+| 2026-11-29 | classification-v1-test | B0-majority | – | – | 0.057 | 0% | – | $0 | – | Accuracy 16.7%. [Summary](eval-results/2026-11-29-B0-majority-classification-v1-test.md) |
+| 2026-11-29 | classification-v1-test | B1-keywords | – | – | 0.302 | 0% | – | $0 | – | Accuracy 30.7%. DOCUMENTATION F1 0.629, every other category below 0.25. Title matches are right 74% of the time. [Summary](eval-results/2026-11-29-B1-keywords-classification-v1-test.md) |
+
+**What the baselines say (P2.6):**
+- **The floor is very low.** On balanced dev, B0 scores macro-F1 0.067. B1's simple rules already reach 0.358 on dev and 0.302 on test. The LLM has to clearly beat 0.30 on test to be worth anything.
+- **DOCUMENTATION has clear words** ("docs", "typo", "reference guide"). The other categories don't. Most questions mention an exception or an error and look like bugs: dev has 14 QUESTION issues called BUG. That is the confusion an LLM should fix.
+- **Nothing reaches 95% precision.** Coverage at 95% is 0 for both baselines, so a human would still review every issue.
+- B1's rules were written before the first run and not changed after seeing any result, so the test numbers are honest.

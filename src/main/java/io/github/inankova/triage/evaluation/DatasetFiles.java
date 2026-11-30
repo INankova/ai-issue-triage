@@ -1,18 +1,20 @@
 package io.github.inankova.triage.evaluation;
 
 import io.github.inankova.triage.issues.Category;
+import io.github.inankova.triage.issues.GroundTruth;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.StringJoiner;
 
 /**
  * Writes a dataset version as files: {@code train.csv}, {@code dev.csv}, {@code test.csv}, {@code duplicates.csv} and
- * a {@code README.md}.
+ * a {@code README.md}, and reads the split files back for an eval run.
  *
  * <p>The CSVs hold issue numbers and expected labels only, never issue text (CLAUDE.md); the text is read from the
  * database when an evaluation runs. Nothing in the files depends on when they were written, so running the command
@@ -35,6 +37,23 @@ public final class DatasetFiles {
         Files.writeString(folder.resolve("test.csv"), splitCsv(version.split().test()));
         Files.writeString(folder.resolve("duplicates.csv"), duplicatesCsv(version.duplicates()));
         Files.writeString(folder.resolve("README.md"), readme(version));
+    }
+
+    /** Reads a split file written by {@link #write}, such as {@code dev.csv}: one row per issue, in file order. */
+    public static List<DatasetRow> readSplit(Path csv) throws IOException {
+        List<String> lines = Files.readAllLines(csv);
+        String header = SPLIT_HEADER.strip();
+        if (lines.isEmpty() || !lines.getFirst().equals(header)) {
+            throw new IllegalArgumentException(csv + " is not a dataset split: its first line should be " + header);
+        }
+        List<DatasetRow> rows = new ArrayList<>();
+        for (String line : lines.subList(1, lines.size())) {
+            String[] fields = line.split(",");
+            rows.add(new DatasetRow(
+                    Integer.parseInt(fields[0]),
+                    new GroundTruth(Category.valueOf(fields[1]), Boolean.parseBoolean(fields[2]))));
+        }
+        return rows;
     }
 
     private static String splitCsv(List<LabelledIssue> issues) {

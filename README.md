@@ -4,7 +4,7 @@
 
 A Spring Boot service that triages GitHub issues for a large open-source project. It classifies issues, finds likely duplicates and drafts replies, and it routes every suggestion through a human review queue. Its accuracy is **measured** against labels the project's maintainers applied.
 
-> 🚧 **Status: Phase 0 (foundations) done; Phase 1 (data ingestion) is next.** Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
+> 🚧 **Status: Phases 0–2 done (foundations, data ingestion, eval datasets and baselines); Phase 3 (LLM classification) is next.** Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## What it does
 
@@ -39,12 +39,12 @@ Details: [docs/DESIGN.md](docs/DESIGN.md)
 
 ## Results
 
-*To be filled in by the evaluation harness. No number here will be made up.*
+*Filled in from the [experiment log](docs/EVALUATION.md#8-experiment-log) as each phase lands. No number here is made up.*
 
-| Classifier | Model | Macro-F1 (test, n≈300) | Coverage @ 95% precision | $ / 1k issues | p50 latency |
+| Classifier | Model | Macro-F1 (test, n=300) | Coverage @ 95% precision | $ / 1k issues | p50 latency |
 |---|---|---|---|---|---|
-| Majority-class baseline | n/a | | n/a | $0 | |
-| Keyword baseline | n/a | | n/a | $0 | |
+| Majority-class baseline | n/a | 0.057 | 0% | $0 | n/a |
+| Keyword baseline | n/a | 0.302 | 0% | $0 | n/a |
 | kNN over embeddings | embedding model | | | | |
 | LLM, prompt v1 | | | | | |
 | LLM, final prompt | | | | | |
@@ -79,6 +79,9 @@ The reason behind each choice is recorded in [docs/adr](docs/adr/).
 
 # Rebuild the frozen evaluation datasets in src/test/resources/eval/v1 (issue numbers and labels only)
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=datasets"
+
+# Evaluate a baseline (b0 or b1) on the dev split; the report goes to eval-output/
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-dev --eval.classifier=b1"
 ```
 
 ## Documentation

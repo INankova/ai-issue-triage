@@ -1,0 +1,5 @@
+# The "eval" profile runs one evaluation of a classifier on a frozen dataset (ROADMAP P2.6, EvalCommand).
+spring:
+  main:
+    # No web server: the app evaluates, writes the report, then exits.
+    web-application-type: none

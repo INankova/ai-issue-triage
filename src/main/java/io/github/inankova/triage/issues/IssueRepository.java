@@ -1,6 +1,7 @@
 package io.github.inankova.triage.issues;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.Query;
@@ -17,6 +18,9 @@ public interface IssueRepository extends Repository<Issue, Long> {
 
     /** All stored issues of a repository, for building the evaluation datasets (P2.3). */
     List<Issue> findByRepo(String repo);
+
+    /** The stored issues of a repository with these numbers, for loading a dataset's text (P2.6). */
+    List<Issue> findByRepoAndNumberIn(String repo, Collection<Integer> numbers);
 
     /**
      * The latest GitHub {@code updated_at} stored for a repository, or empty if none of its issues are stored yet.

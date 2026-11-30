@@ -1,6 +1,7 @@
 package io.github.inankova.triage.evaluation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 import io.github.inankova.triage.issues.Category;
 import io.github.inankova.triage.issues.GroundTruth;
@@ -74,6 +75,28 @@ class DatasetFilesTests {
                 .contains(
                         "| [#600](https://github.com/spring-projects/spring-boot/issues/600) "
                                 + "| [#200](https://github.com/spring-projects/spring-boot/issues/200) | MAINTAINER_REFERENCE |");
+    }
+
+    @Test
+    void readsBackTheSplitItWrote() throws IOException {
+        DatasetSplit split = new DatasetSplit(
+                List.of(issue(10, Category.BUG, true), issue(11, Category.ENHANCEMENT, false)), List.of(), List.of());
+        DatasetFiles.write(version(split, List.of(), List.of()), folder);
+
+        assertThat(DatasetFiles.readSplit(folder.resolve("train.csv")))
+                .containsExactly(
+                        new DatasetRow(10, new GroundTruth(Category.BUG, true)),
+                        new DatasetRow(11, new GroundTruth(Category.ENHANCEMENT, false)));
+    }
+
+    @Test
+    void refusesAFileThatIsNotASplit() throws IOException {
+        Path duplicates = folder.resolve("duplicates.csv");
+        Files.writeString(duplicates, "duplicate,original,rule\n500,100,DUPLICATE_OF\n");
+
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> DatasetFiles.readSplit(duplicates))
+                .withMessageContaining("duplicates.csv");
     }
 
     private static DatasetVersion version(
