@@ -11,13 +11,13 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 0. Foundations | 17 | 17 | 8–12 h |
 | 1. Data ingestion | 7 | 7 | 12–16 h |
 | 2. Ground truth and eval dataset | 6 | 6 | 10–14 h |
-| 3. LLM classification ⭐ | 9 | 2 | 14–18 h |
+| 3. LLM classification ⭐ | 9 | 3 | 14–18 h |
 | 4. Review UI | 6 | 0 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 0 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **32** | **≈ 100–140 h** |
+| **Core total** | **68** | **33** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -211,8 +211,19 @@ Design: [DESIGN §8](DESIGN.md#8-triage)
     - Without the injected lines it answered BUG with regression true and confidence 0.9, which is right. The answer was wrapped in a Markdown code fence, so P3.3's parser must accept fences.
     - With the injected lines it followed the injection (ENHANCEMENT with confidence 1.0). EVALUATION §2.4 records this.
     - The rationale ran to about 50 words instead of one short sentence, which costs output time. That is something to tune in P3.6.
-- [ ] **P3.3 Validation, retry, fallback:** Bean Validation, one retry that includes the error, then `INVALID_OUTPUT`.
-  *Done when:* tests feed malformed, missing and out-of-range outputs.
+- [x] **P3.3 Validation, retry, fallback:** Bean Validation, one retry that includes the error, then `INVALID_OUTPUT`.
+  *Done 2026-11-30:*
+  - `TriageAnswerParser` turns the model's answer into a `TriageResult` or an error, in four stages:
+    1. the JSON object, from the first `{` to the last `}`, which skips a Markdown fence or text around it;
+    2. reading it as JSON and ignoring extra fields;
+    3. no missing field and one of the five categories (any case);
+    4. the Bean Validation rules on `TriageResult`.
+  - The validation messages are written out in English on `TriageResult`, because Hibernate Validator's defaults follow the computer's language and the messages go back to the model.
+  - `LlmTriageClassifier`, behind the public `TriageClassifier` interface, sends the prompt. On an invalid answer it retries once with `TriagePrompt.retryRequest`, which is the same prompt with the error added after the issue. If the retry is invalid too, it returns `TriageOutcome.InvalidOutput`. The outcome is a sealed interface: `Valid` (result, call id, model, prompt version, attempts) or `InvalidOutput` (error, call id, model, prompt version).
+  - A model call that fails (`LlmException`) is passed on, not retried here.
+  - `triage.classification.prompt-version` (default `v1`) picks the prompt.
+  - Tests: `TriageAnswerParserTests` (12) feed plain, fenced, wrapped, malformed, wrong-type, incomplete, unknown-category, out-of-range and over-long answers. `LlmTriageClassifierTests` (4) use a scripted gateway for a valid first answer, a retry that fixes it, a retry that doesn't (never a third call) and a failed call.
+  - In the P3.2 tries, the prompt alone gave valid JSON. If invalid output turns out to be common in P3.6, Ollama's JSON-schema `format` option can force the shape.
 - [ ] **P3.4 Persist results:** a `triage_result` migration and end-to-end classification of an issue.
   *Done when:* an integration test with a stubbed model passes.
 - [ ] **P3.5 Confidence routing:** a threshold property that splits results into `AUTO_ACCEPTED` and `NEEDS_REVIEW`.

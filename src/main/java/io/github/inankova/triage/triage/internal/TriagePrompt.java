@@ -45,6 +45,20 @@ final class TriagePrompt {
         }
     }
 
+    String version() {
+        return version;
+    }
+
+    /**
+     * The retry after an invalid answer: the same request, with the error added after the issue, outside its
+     * delimiters.
+     */
+    LlmRequest retryRequest(String title, String body, String error) {
+        String user = request(title, body).user() + "\n\nYour previous answer was not valid: " + error
+                + ". Answer again with one JSON object and nothing else.";
+        return new LlmRequest(PURPOSE, version, instructions, user);
+    }
+
     /** The request for one issue. */
     LlmRequest request(String title, String body) {
         String issue = """
