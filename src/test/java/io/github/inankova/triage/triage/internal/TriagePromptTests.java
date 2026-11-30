@@ -59,6 +59,20 @@ class TriagePromptTests {
     }
 
     @Test
+    void addsTheErrorToTheIssueForTheRetry() {
+        TriagePrompt prompt = TriagePrompt.load("v1");
+        LlmRequest first = prompt.request(TITLE, "It fails.");
+
+        LlmRequest retry = prompt.retryRequest(TITLE, "It fails.", "confidence must be between 0.0 and 1.0");
+
+        assertThat(retry.system()).isEqualTo(first.system());
+        assertThat(retry.user())
+                .isEqualTo(first.user() + "\n\nYour previous answer was not valid: confidence must be between 0.0 and"
+                        + " 1.0. Answer again with one JSON object and nothing else.");
+        assertThat(retry.promptVersion()).isEqualTo("v1");
+    }
+
+    @Test
     void refusesAPromptVersionThatDoesNotExist() {
         assertThatIllegalArgumentException()
                 .isThrownBy(() -> TriagePrompt.load("v99"))

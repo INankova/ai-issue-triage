@@ -23,6 +23,9 @@ spring:
       ddl-auto: validate
 
 triage:
+  classification:
+    # The prompt in src/main/resources/prompts/triage/ (P3.2). Released versions are never edited; a change is a new file.
+    prompt-version: v1
   github:
     # Read-only token from the GITHUB_TOKEN environment variable (P0.8). Unset means unauthenticated: 60 requests/hour.
     token: ${GITHUB_TOKEN:}

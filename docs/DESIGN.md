@@ -241,6 +241,14 @@ public record TriageResult(
 
 The model's output is parsed into `TriageResult` and checked with Bean Validation. If it's invalid, the call is retried once with the validation error included. If it's still invalid, the result is stored with status `INVALID_OUTPUT` and goes to the review queue. Every attempt is logged in `llm_call`.
 
+`TriageAnswerParser` checks in stages, and the first stage that fails gives the error the retry shows the model:
+1. Find the JSON object: the text from the first `{` to the last `}`. Small models often wrap it in a Markdown code fence.
+2. Read it as JSON, ignoring extra fields.
+3. Check that no field is missing and the category is one of the five, in any case.
+4. Check the Bean Validation rules, whose messages are written out in English.
+
+A model call that fails outright (`LlmException`) is not retried here; the job queue retries it later (Phase 6).
+
 ### 8.5 Confidence and routing
 
 A model's self-reported confidence is a weak signal, because LLMs tend to be overconfident. We treat it as a score to calibrate, not as a probability:
