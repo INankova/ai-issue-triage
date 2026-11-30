@@ -86,7 +86,8 @@ class LlmTriageClassifierTests {
 
         TriageOutcome outcome = classifier(gateway).classify("Startup fails", "Stack trace below");
 
-        assertThat(outcome).isEqualTo(new InvalidOutput("confidence must be between 0.0 and 1.0", 2, "llama3.2", "v1"));
+        assertThat(outcome)
+                .isEqualTo(new InvalidOutput("confidence must be between 0.0 and 1.0", 2, "llama3.2", "v1", 2));
         assertThat(gateway.requests).hasSize(2); // one retry, never a third call
         assertThat(gateway.requests.get(1).user()).contains("the answer contains no JSON object");
     }

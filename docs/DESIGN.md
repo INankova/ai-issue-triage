@@ -159,7 +159,7 @@ All schema changes go through Flyway migrations (`src/main/resources/db/migratio
 | `import_run` | `id`, `repo`, `started_at`, `finished_at`, `issues_seen`, `issues_upserted`, `status`, `error` | Import history and statistics |
 | `issue_embedding` | `issue_id`, `model`, `embedding vector(N)`, `created_at` | HNSW index with `vector_cosine_ops`. N is fixed by the chosen model; changing models means a new migration |
 | `llm_call` | `id`, `purpose`, `provider`, `model`, `prompt_version`, `input_tokens`, `output_tokens`, `cost_usd`, `latency_ms`, `status`, `error`, `created_at` | Audit trail and the source of every cost number |
-| `triage_result` | `id`, `issue_id`, `llm_call_id`, `prompt_version`, `model`, `category`, `is_regression`, `needs_info`, `confidence`, `rationale`, `status`, `created_at` | `status`: `AUTO_ACCEPTED`, `NEEDS_REVIEW` or `INVALID_OUTPUT` |
+| `triage_result` | `id`, `issue_id`, `llm_call_id`, `prompt_version`, `model`, `category`, `is_regression`, `confidence`, `rationale`, `status`, `error`, `attempts`, `created_at` | `status`: `AUTO_ACCEPTED`, `NEEDS_REVIEW` or `INVALID_OUTPUT`. An `INVALID_OUTPUT` row has only `error`; a valid one has every answer field. `attempts` is 2 when the retry was needed. `needs_info` comes back with its ground truth (P3.2) |
 | `duplicate_candidate` | `id`, `issue_id`, `candidate_issue_id`, `rank`, `similarity`, `judge_verdict`, `judge_confidence`, `rationale` | |
 | `reply_draft` | `id`, `issue_id`, `llm_call_id`, `body_markdown`, `citations jsonb`, `status`, `created_at` | `status`: `DRAFT`, `APPROVED` or `REJECTED` |
 | `review_decision` | `id`, `issue_id`, `target_type`, `target_id`, `decision`, `corrected_value jsonb`, `reviewer`, `created_at` | `decision`: `ACCEPT`, `CORRECT` or `REJECT` |

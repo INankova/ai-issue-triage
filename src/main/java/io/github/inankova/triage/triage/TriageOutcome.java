@@ -15,11 +15,10 @@ public sealed interface TriageOutcome {
     /** The prompt version used, such as {@code v1}. */
     String promptVersion();
 
-    /**
-     * The model's answer passed every check.
-     *
-     * @param attempts 1, or 2 when the first answer was invalid and the retry fixed it
-     */
+    /** How many calls it took: 1, or 2 when the first answer was invalid. */
+    int attempts();
+
+    /** The model's answer passed every check. */
     record Valid(TriageResult result, long callId, String model, String promptVersion, int attempts)
             implements TriageOutcome {}
 
@@ -28,5 +27,6 @@ public sealed interface TriageOutcome {
      *
      * @param error what was wrong with the last answer
      */
-    record InvalidOutput(String error, long callId, String model, String promptVersion) implements TriageOutcome {}
+    record InvalidOutput(String error, long callId, String model, String promptVersion, int attempts)
+            implements TriageOutcome {}
 }

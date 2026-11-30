@@ -1,0 +1,6 @@
+# The "classify" profile classifies one stored issue and saves the result (ROADMAP P3.4, ClassifyCommand).
+# Use it together with a provider profile: local,classify.
+spring:
+  main:
+    # No web server: the app classifies the issue, then exits.
+    web-application-type: none
