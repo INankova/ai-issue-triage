@@ -2,3 +2,6 @@
 *.cmd text eol=crlf
 # Frozen evaluation datasets: the same bytes on every OS, as the datasets command writes them
 src/test/resources/eval/** text eol=lf
+# Prompts and their golden files: the same bytes on every OS, so the model sees the same prompt everywhere
+src/main/resources/prompts/** text eol=lf
+src/test/resources/prompts/** text eol=lf

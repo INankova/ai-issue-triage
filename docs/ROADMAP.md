@@ -11,13 +11,13 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 0. Foundations | 17 | 17 | 8–12 h |
 | 1. Data ingestion | 7 | 7 | 12–16 h |
 | 2. Ground truth and eval dataset | 6 | 6 | 10–14 h |
-| 3. LLM classification ⭐ | 9 | 1 | 14–18 h |
+| 3. LLM classification ⭐ | 9 | 2 | 14–18 h |
 | 4. Review UI | 6 | 0 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 0 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **31** | **≈ 100–140 h** |
+| **Core total** | **68** | **32** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -195,8 +195,22 @@ Design: [DESIGN §8](DESIGN.md#8-triage)
   - `SpringAiLlmGatewayTests` use a stubbed `ChatModel` and a test clock. They cover the request mapping, the logged tokens, cost and latency (1,500 + 200 tokens at $2/$10 per million = $0.005), a failed call and a response without token counts.
   - **Smoke call** (`local,smoke` profiles): `llama3.2` answered "Pong." with 38 tokens in and 4 out. It took 7.9 s cold, while the model loaded, and 0.8 s warm, at $0.
   - **Left for P3.6:** model calls share the 30 s HTTP read timeout (`spring.http.clients.read-timeout`). P0.10 measured 17–32 s for a triage-sized prompt on the CPU, so that timeout must be raised for model calls before long eval runs.
-- [ ] **P3.2 Prompt v1 and output contract:** the `TriageResult` record, `prompts/triage/v1.st`, delimiters and truncation.
-  *Done when:* a golden test confirms the rendered prompt for a fixture issue.
+- [x] **P3.2 Prompt v1 and output contract:** the `TriageResult` record, `prompts/triage/v1.st`, delimiters and truncation.
+  *Done 2026-11-30:*
+  - In the new `triage` module, the `TriageResult` record (category, regression, confidence, rationale) carries the Bean Validation annotations of DESIGN §8.2. `needsInfo` is left out of v1 because it has no ground truth.
+  - `prompts/triage/v1.st` holds the zero-shot instructions: the role, each category with a definition and an example, the rules, and the JSON fields. `TriagePrompt` puts them in the system message and the issue in the user message, inside `<issue>`, `<title>` and `<body>`.
+  - `PromptInput`:
+    - removes HTML comments;
+    - keeps the first 10 and last 5 lines of a code block longer than 20 lines;
+    - collapses blank lines;
+    - cuts the body to 3,000 characters at a line break;
+    - writes the `<` of our own tags as `&lt;`.
+  - `TriagePromptTests` compares the rendered prompt for a made-up issue with `src/test/resources/prompts/triage/v1-golden.txt`. `PromptInputTests` covers each preparation rule. `.gitattributes` keeps prompts and golden files at LF line endings, so the bytes match on every OS.
+  - **First try on `llama3.2`**, sending the golden prompt straight to Ollama:
+    - Valid JSON every time, 20 s cold and 6–7 s warm.
+    - Without the injected lines it answered BUG with regression true and confidence 0.9, which is right. The answer was wrapped in a Markdown code fence, so P3.3's parser must accept fences.
+    - With the injected lines it followed the injection (ENHANCEMENT with confidence 1.0). EVALUATION §2.4 records this.
+    - The rationale ran to about 50 words instead of one short sentence, which costs output time. That is something to tune in P3.6.
 - [ ] **P3.3 Validation, retry, fallback:** Bean Validation, one retry that includes the error, then `INVALID_OUTPUT`.
   *Done when:* tests feed malformed, missing and out-of-range outputs.
 - [ ] **P3.4 Persist results:** a `triage_result` migration and end-to-end classification of an issue.
