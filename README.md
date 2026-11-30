@@ -80,6 +80,9 @@ The reason behind each choice is recorded in [docs/adr](docs/adr/).
 # Rebuild the frozen evaluation datasets in src/test/resources/eval/v1 (issue numbers and labels only)
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=datasets"
 
+# Check that the local model answers through the llm gateway (needs Ollama running with llama3.2)
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local,smoke"
+
 # Evaluate a baseline (b0 or b1) on the dev split; the report goes to eval-output/
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-dev --eval.classifier=b1"
 ```

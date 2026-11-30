@@ -1,6 +1,15 @@
 spring:
   application:
     name: ai-issue-triage
+  profiles:
+    # With no profile chosen, use free local models (ADR-0009). Choosing a command profile such as eval replaces the
+    # default, so add the provider yourself when the command calls a model: eval,local.
+    default: local
+  ai:
+    retry:
+      # One attempt only: the llm gateway decides about retries (P3.3), and a hidden retry loop would make a stopped
+      # Ollama look like a slow one.
+      max-attempts: 1
   http:
     clients:
       # Without a read timeout a stuck request would hang forever instead of failing and being retried (P1.3).

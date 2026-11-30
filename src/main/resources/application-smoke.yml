@@ -1,0 +1,6 @@
+# The "smoke" profile sends one call through the llm gateway to check the model answers (ROADMAP P3.1, LlmSmokeCommand).
+# Use it together with a provider profile: local,smoke.
+spring:
+  main:
+    # No web server: the app makes the call, then exits.
+    web-application-type: none

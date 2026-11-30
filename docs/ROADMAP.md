@@ -11,13 +11,13 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 0. Foundations | 17 | 17 | 8–12 h |
 | 1. Data ingestion | 7 | 7 | 12–16 h |
 | 2. Ground truth and eval dataset | 6 | 6 | 10–14 h |
-| 3. LLM classification ⭐ | 9 | 0 | 14–18 h |
+| 3. LLM classification ⭐ | 9 | 1 | 14–18 h |
 | 4. Review UI | 6 | 0 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 0 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **30** | **≈ 100–140 h** |
+| **Core total** | **68** | **31** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -187,8 +187,14 @@ Design: [EVALUATION](EVALUATION.md)
 
 Design: [DESIGN §8](DESIGN.md#8-triage)
 
-- [ ] **P3.1 Spring AI and the `llm` gateway:** add Spring AI with Ollama, an `LlmGateway` interface, the `local` profile as the default, and the `llm_call` table for tokens, cost and latency.
-  *Done when:* a manual smoke call works on `local`, and unit tests use a stubbed `ChatModel`.
+- [x] **P3.1 Spring AI and the `llm` gateway:** add Spring AI with Ollama, an `LlmGateway` interface, the `local` profile as the default, and the `llm_call` table for tokens, cost and latency.
+  *Done 2026-11-30:*
+  - Spring AI 2.1.0 (BOM) with `spring-ai-starter-model-ollama`. `local` is the default profile (`spring.profiles.default`). It points Spring AI at Ollama's `llama3.2` with temperature 0, at $0.
+  - In the new `llm` module, `LlmGateway.chat(LlmRequest)` returns an `LlmResponse` with the text, model, tokens, cost and latency. `SpringAiLlmGateway` logs every call to `llm_call` (migration V4), failed calls included, and throws `LlmException` when the model fails. Spring AI's own retries are off (`spring.ai.retry.max-attempts: 1`), because the gateway decides about retries.
+  - A new ArchUnit rule allows `org.springframework.ai` only inside the `llm` module.
+  - `SpringAiLlmGatewayTests` use a stubbed `ChatModel` and a test clock. They cover the request mapping, the logged tokens, cost and latency (1,500 + 200 tokens at $2/$10 per million = $0.005), a failed call and a response without token counts.
+  - **Smoke call** (`local,smoke` profiles): `llama3.2` answered "Pong." with 38 tokens in and 4 out. It took 7.9 s cold, while the model loaded, and 0.8 s warm, at $0.
+  - **Left for P3.6:** model calls share the 30 s HTTP read timeout (`spring.http.clients.read-timeout`). P0.10 measured 17–32 s for a triage-sized prompt on the CPU, so that timeout must be raised for model calls before long eval runs.
 - [ ] **P3.2 Prompt v1 and output contract:** the `TriageResult` record, `prompts/triage/v1.st`, delimiters and truncation.
   *Done when:* a golden test confirms the rendered prompt for a fixture issue.
 - [ ] **P3.3 Validation, retry, fallback:** Bean Validation, one retry that includes the error, then `INVALID_OUTPUT`.
@@ -197,7 +203,7 @@ Design: [DESIGN §8](DESIGN.md#8-triage)
   *Done when:* an integration test with a stubbed model passes.
 - [ ] **P3.5 Confidence routing:** a threshold property that splits results into `AUTO_ACCEPTED` and `NEEDS_REVIEW`.
   *Done when:* tests cover both sides of the threshold.
-- [ ] **P3.6 Eval, v1 → v3:** iterate the prompt on a fixed 50–100 issue subset of the **dev** split (fast enough on a CPU). Run the **test** split overnight, and only for v1 and the final version. Log every run.
+- [ ] **P3.6 Eval, v1 → v3:** iterate the prompt on a fixed 50–100 issue subset of the **dev** split (fast enough on a CPU). Run the **test** split overnight, and only for v1 and the final version. Log every run. First raise the HTTP read timeout for model calls (see P3.1).
   *Done when:* the README results table shows real numbers next to the baselines.
 - [ ] **P3.7 Model comparison ($0):** run the same prompt on 2–3 local models of different sizes (e.g. ~1B, ~3B and, if RAM allows, ~7–8B). Compare macro-F1, coverage at 95% precision, p50/p95 latency and memory use. Choose the default and record it in ADR-0010. Hosted rows are added later (S9).
   *Done when:* the comparison table and ADR-0010 are committed.

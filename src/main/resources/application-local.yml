@@ -1,0 +1,18 @@
+# The "local" profile: free local models through Ollama (ADR-0009). It is the default profile (application.yml), so
+# building, testing and running never need a paid API key. Combine it with a command profile, for example eval,local.
+spring:
+  ai:
+    model:
+      chat: ollama
+    ollama:
+      base-url: http://localhost:11434
+      chat:
+        model: llama3.2
+        # 0 makes the same prompt give (almost) the same answer, which classification and evals need.
+        temperature: 0.0
+
+triage:
+  llm:
+    provider: ollama
+    input-price-per-million: 0
+    output-price-per-million: 0

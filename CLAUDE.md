@@ -43,4 +43,5 @@ Fill these in as they become available.
 | Build the frozen eval datasets (needs the import) | `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=datasets"` |
 | Format (palantir-java-format; `verify` fails on unformatted code) | `.\mvnw.cmd spotless:apply` |
 | Coverage report | `.\mvnw.cmd verify`, then open `target/site/jacoco/index.html` |
+| Smoke-test the local model (real Ollama call, $0; Ollama must be running) | `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local,smoke"` |
 | Eval a baseline (`b0` or `b1`; dataset `classification-v1-dev` or `-test`; report in `eval-output/`) | `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-dev --eval.classifier=b1"`, more in [docs/EVALUATION.md](docs/EVALUATION.md) §7 |

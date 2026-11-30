@@ -1,0 +1,144 @@
+package io.github.inankova.triage.llm.internal;
+
+import io.github.inankova.triage.llm.LlmException;
+import io.github.inankova.triage.llm.LlmGateway;
+import io.github.inankova.triage.llm.LlmRequest;
+import io.github.inankova.triage.llm.LlmResponse;
+import io.github.inankova.triage.llm.internal.LlmCallLog.LlmCall;
+import io.github.inankova.triage.llm.internal.LlmCallLog.Status;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.SystemMessage;
+import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.Usage;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.prompt.ChatOptions;
+import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.stereotype.Component;
+
+/**
+ * The {@link LlmGateway} on top of Spring AI's {@link ChatModel}, which Spring Boot auto-configures for the active
+ * provider (Ollama on the {@code local} profile). It times each call, reads the token counts the provider reports,
+ * prices them and logs the call, then returns the answer or throws.
+ */
+@Component
+class SpringAiLlmGateway implements LlmGateway {
+
+    private static final Logger log = LoggerFactory.getLogger(SpringAiLlmGateway.class);
+
+    /** Long provider error messages are cut, so one failure can't fill the table. */
+    private static final int MAX_ERROR_LENGTH = 1000;
+
+    private final ChatModel chatModel;
+
+    private final LlmCallLog callLog;
+
+    private final LlmProperties properties;
+
+    private final Clock clock;
+
+    SpringAiLlmGateway(ChatModel chatModel, LlmCallLog callLog, LlmProperties properties, Clock clock) {
+        this.chatModel = chatModel;
+        this.callLog = callLog;
+        this.properties = properties;
+        this.clock = clock;
+    }
+
+    @Override
+    public LlmResponse chat(LlmRequest request) {
+        Instant start = clock.instant();
+        ChatResponse response;
+        try {
+            response = chatModel.call(prompt(request));
+        } catch (RuntimeException e) {
+            long latencyMs = millisSince(start);
+            String error = errorText(e);
+            long callId = callLog.save(new LlmCall(
+                    request.purpose(),
+                    properties.provider(),
+                    configuredModel(),
+                    request.promptVersion(),
+                    0,
+                    0,
+                    BigDecimal.ZERO,
+                    latencyMs,
+                    Status.ERROR,
+                    error,
+                    start));
+            throw new LlmException("LLM call #" + callId + " failed: " + error, callId, e);
+        }
+        long latencyMs = millisSince(start);
+
+        ChatResponseMetadata metadata = response.getMetadata();
+        Usage usage = metadata.getUsage();
+        int inputTokens = orZero(usage.getPromptTokens());
+        int outputTokens = orZero(usage.getCompletionTokens());
+        String model = isBlank(metadata.getModel()) ? configuredModel() : metadata.getModel();
+        BigDecimal cost = properties.cost(inputTokens, outputTokens);
+        long callId = callLog.save(new LlmCall(
+                request.purpose(),
+                properties.provider(),
+                model,
+                request.promptVersion(),
+                inputTokens,
+                outputTokens,
+                cost,
+                latencyMs,
+                Status.OK,
+                null,
+                start));
+        log.debug(
+                "LLM call #{}: {} tokens in, {} out, {} ms on {}", callId, inputTokens, outputTokens, latencyMs, model);
+        return new LlmResponse(
+                callId, text(response), model, inputTokens, outputTokens, cost, Duration.ofMillis(latencyMs));
+    }
+
+    private static Prompt prompt(LlmRequest request) {
+        List<Message> messages = new ArrayList<>();
+        if (!request.system().isEmpty()) {
+            messages.add(new SystemMessage(request.system()));
+        }
+        messages.add(new UserMessage(request.user()));
+        return new Prompt(messages);
+    }
+
+    private long millisSince(Instant start) {
+        return Duration.between(start, clock.instant()).toMillis();
+    }
+
+    /** The model set in the configuration, for when the response doesn't name one (or there is no response). */
+    private String configuredModel() {
+        ChatOptions options = chatModel.getDefaultOptions();
+        return options == null || isBlank(options.getModel()) ? "unknown" : options.getModel();
+    }
+
+    private static String text(ChatResponse response) {
+        Generation result = response.getResult();
+        String text = result == null ? null : result.getOutput().getText();
+        return text == null ? "" : text;
+    }
+
+    /** For example "IllegalStateException: I/O error: Connection refused". */
+    private static String errorText(RuntimeException e) {
+        String text = e.getClass().getSimpleName() + ": " + e.getMessage();
+        return text.length() <= MAX_ERROR_LENGTH ? text : text.substring(0, MAX_ERROR_LENGTH);
+    }
+
+    private static int orZero(Integer tokens) {
+        return tokens == null ? 0 : tokens;
+    }
+
+    private static boolean isBlank(String text) {
+        return text == null || text.isBlank();
+    }
+}
