@@ -88,6 +88,7 @@ The key sub-decisions are recorded as ADRs:
 | [0007](adr/0007-dataset-spring-boot-issues.md) | Spring Boot's GitHub issues as the dataset |
 | [0008](adr/0008-modular-monolith-enforced-boundaries.md) | Package-by-feature modules with boundaries enforced by tests |
 | [0009](adr/0009-free-by-default-local-models.md) | $0 by default with local models; hosted provider implemented but optional |
+| [0010](adr/0010-default-local-model.md) | `llama3.2` (3B) stays the default local model: 1B is unusable, 8B is no better and 2.7× slower |
 
 ## 6. Architecture
 
