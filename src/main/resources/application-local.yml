@@ -2,8 +2,7 @@
 # building, testing and running never need a paid API key. Combine it with a command profile, for example eval,local.
 spring:
   ai:
-    model:
-      chat: ollama
+    # spring.ai.model.chat is ollama already (application.yml).
     ollama:
       base-url: http://localhost:11434
       chat:

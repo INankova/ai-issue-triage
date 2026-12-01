@@ -1,0 +1,30 @@
+# The "cloud" profile: a hosted model from Anthropic instead of Ollama (ADR-0009, ROADMAP P3.9). It is implemented and
+# contract-tested against a WireMock stub, but off until an API key exists. To switch it on, set ANTHROPIC_API_KEY and
+# use cloud in place of local, for example eval,cloud. It costs money: the daily budget cap stops calls at
+# triage.llm.daily-budget-usd (application.yml).
+spring:
+  ai:
+    model:
+      chat: anthropic
+    anthropic:
+      # From the environment only; never commit a key. With the cloud profile and no key, startup fails.
+      api-key: ${ANTHROPIC_API_KEY:}
+      chat:
+        # The current Opus. claude-haiku-5-5 ($0.10 / $0.50 per million tokens) is the cheap alternative: change the
+        # model and the two prices below together, and compare them with the eval (S9).
+        model: claude-opus-5-5
+        # Claude Opus 5.5 always thinks before answering, and thinking tokens count against this limit, so it leaves
+        # room for that as well as the short JSON answer. No temperature: this model rejects sampling parameters.
+        max-tokens: 4096
+      # No SDK retries: the llm gateway decides about retries (P3.3), and each logged call is then one HTTP request.
+      max-retries: 0
+      # A hosted model answers in seconds; a minute is plenty.
+      timeout: 60s
+
+triage:
+  llm:
+    provider: anthropic
+    # US dollars per million tokens for claude-opus-5-5, the first-party API list price on 2026-12-01. Check the current
+    # pricing before relying on them.
+    input-price-per-million: 4.00
+    output-price-per-million: 20.00

@@ -6,6 +6,11 @@ spring:
     # default, so add the provider yourself when the command calls a model: eval,local.
     default: local
   ai:
+    model:
+      # Which chat model Spring AI sets up. Both the Ollama and the Anthropic starters are on the classpath (P3.9), and
+      # each would start its own chat model if nothing chose; commands without a provider profile, such as the import,
+      # then failed with two. Ollama is the default; the cloud profile switches to anthropic.
+      chat: ollama
     retry:
       # One attempt only: the llm gateway decides about retries (P3.3), and a hidden retry loop would make a stopped
       # Ollama look like a slow one.
