@@ -34,3 +34,6 @@ data/raw/
 
 # Personal notes in Bulgarian (not part of the public repository)
 notes-bg/
+
+# Local Claude Code settings (launch configurations, permissions)
+.claude/

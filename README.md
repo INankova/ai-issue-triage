@@ -4,7 +4,7 @@
 
 A Spring Boot service that triages GitHub issues for a large open-source project. It classifies issues, finds likely duplicates and drafts replies, and it routes every suggestion through a human review queue. Its accuracy is **measured** against labels the project's maintainers applied.
 
-> 🚧 **Status: Phases 0–2 done (foundations, data ingestion, eval datasets and baselines); Phase 3 (LLM classification) is next.** Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
+> 🚧 **Status: MVP reached.** Phases 0–3 are done (foundations, data ingestion, eval datasets and baselines, LLM classification), and an issues page shows each prediction next to the maintainers' label. The review workflow (Phase 4) is next. Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## What it does
 
@@ -89,8 +89,11 @@ The reason behind each choice is recorded in [docs/adr](docs/adr/).
 # Check that the local model answers through the llm gateway (needs Ollama running with llama3.2)
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local,smoke"
 
-# Classify one stored issue with the local model and save the result in triage_result
-.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local,classify" "-Dspring-boot.run.arguments=--number=39034"
+# Classify stored issues with the local model and save the results in triage_result (comma-separated numbers)
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local,classify" "-Dspring-boot.run.arguments=--number=39034,39065"
+
+# Then start the app and open http://localhost:8080/issues: predictions next to the maintainers' labels
+.\mvnw.cmd spring-boot:run
 
 # Evaluate a baseline (b0 or b1) on the dev split; the report goes to eval-output/
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-dev --eval.classifier=b1"
