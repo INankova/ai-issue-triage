@@ -11,13 +11,13 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 0. Foundations | 17 | 17 | 8–12 h |
 | 1. Data ingestion | 7 | 7 | 12–16 h |
 | 2. Ground truth and eval dataset | 6 | 6 | 10–14 h |
-| 3. LLM classification ⭐ | 9 | 8 | 14–18 h |
+| 3. LLM classification ⭐ | 9 | 9 | 14–18 h |
 | 4. Review UI | 6 | 0 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 0 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **38** | **≈ 100–140 h** |
+| **Core total** | **68** | **39** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -281,8 +281,23 @@ Design: [DESIGN §8](DESIGN.md#8-triage)
   - **Tests:**
     - `SpringAiLlmGatewayTests` covers the cap reached (the model is never called), yesterday's spending not counting, no cap set, and the metric values.
     - `IssueTriageIntegrationTests` covers a re-import with the same text and a new label (no second model call, the same result), a changed body (classified again), and invalid output (tried again).
-- [ ] **P3.9 Hosted provider, implemented but off:** add the Spring AI Anthropic integration behind the `cloud` profile, with model names and prices in `application-cloud.yml`. Contract-test it against a WireMock stub of the provider API (`spring.ai.anthropic.base-url` pointed at WireMock), covering request mapping, structured-output parsing and rate-limit/overload errors. Document in the README how to switch it on.
-  *Done when:* the contract tests pass with no API key and no network access, and the README explains the switch.
+- [x] **P3.9 Hosted provider, implemented but off:** add the Spring AI Anthropic integration behind the `cloud` profile, with model names and prices in `application-cloud.yml`. Contract-test it against a WireMock stub of the provider API (`spring.ai.anthropic.base-url` pointed at WireMock), covering request mapping, structured-output parsing and rate-limit/overload errors. Document in the README how to switch it on.
+  *Done 2026-12-01:*
+  - **`spring-ai-starter-model-anthropic`** (Spring AI 2.1, built on the official Anthropic Java SDK 3.8). `application-cloud.yml` sets:
+    - the model, `claude-opus-5-5`, at $4 / $20 per million tokens;
+    - `max-tokens` 4096, because this model always thinks and thinking counts against it;
+    - no temperature, because the model rejects sampling parameters;
+    - no SDK retries, because the gateway decides about retries;
+    - a 60 s timeout and the key from `ANTHROPIC_API_KEY`.
+  - **Gateway and schema:** the gateway didn't change, and structured output reaches Anthropic as `output_config.format`.
+  - **One chat model:** `spring.ai.model.chat: ollama` moved to `application.yml`. With two starters on the classpath, a run without a provider profile (import, datasets) would otherwise have started two chat models. `ChatModelSelectionTests` guards this.
+  - **`AnthropicContractTests`** run against a WireMock stand-in for the Messages API, with a made-up key and no network:
+    - the request format: model, `max_tokens`, system prompt, user message, the JSON Schema and no temperature;
+    - reading a response that holds a thinking block before the JSON answer, plus its tokens and cost ($0.010);
+    - a 429 `rate_limit_error` and a 529 `overloaded_error`, each one logged failed call with no retry.
+  - **Open until the first real call (S9):** the SDK sends the key as `Authorization: Bearer`, while Anthropic's cURL docs show `x-api-key`. The contract test pins the SDK's form.
+  - **The README** explains how to switch the provider on, what it costs, the budget cap, and what is tested. The local smoke call still works.
+  - **Phase 3 is complete.**
 
 ## Phase 4: Review UI (10–14 h)
 

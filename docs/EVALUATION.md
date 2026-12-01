@@ -187,8 +187,8 @@ Flag metrics (regression) and bootstrap intervals (§6) are still to come.
 # The test split with the local model (about an hour on a CPU): only for v1 and the final version
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval,local" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-test --eval.classifier=llm --triage.classification.prompt-version=v1"
 
-# Later, after stretch goal S9: hosted model (costs money: check the budget cap first)
-.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval,cloud" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-test --eval.classifier=llm --triage.classification.prompt-version=v3"
+# Later, after stretch goal S9: hosted model (needs ANTHROPIC_API_KEY and costs money; raise the $1 daily cap first)
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval,cloud" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-test --eval.classifier=llm --triage.llm.daily-budget-usd=5"
 ```
 
 Each run writes `report.json` and `summary.md` to `eval-output/<timestamp>-<classifier>-<dataset>/` (git-ignored). Summaries worth keeping are copied to `docs/eval-results/` and added to the experiment log below. The README headline table comes from the log.

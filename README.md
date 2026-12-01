@@ -96,6 +96,29 @@ The reason behind each choice is recorded in [docs/adr](docs/adr/).
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-dev --eval.classifier=b1"
 ```
 
+### Switching on a hosted model (optional, costs money)
+
+Everything above runs at $0 on Ollama. A hosted model from Anthropic is implemented behind the `cloud` profile and stays off until you add a key ([ADR-0009](docs/adr/0009-free-by-default-local-models.md)). It goes through the same `llm` gateway, so every call is still logged with its tokens and cost, and the daily budget cap applies.
+
+1. Create a Developer API key in the [Claude Console](https://platform.claude.com) and put it in the environment of the shell you run from. Never commit it.
+
+   ```powershell
+   $env:ANTHROPIC_API_KEY = "<your key>"
+   ```
+
+2. Use `cloud` where the commands above use `local`:
+
+   ```powershell
+   .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=cloud,smoke"
+   .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval,cloud" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-dev-50 --eval.classifier=llm"
+   ```
+
+Things to know before you do:
+
+- **Model and price:** `claude-opus-5-5` at $4 / $20 per million input / output tokens, set in `application-cloud.yml`. A triage call is about 1,500 tokens in and 200 out, so roughly $0.01 per issue. `claude-haiku-5-5` ($0.10 / $0.50) is the cheap alternative: change the model and its two prices together.
+- **Budget cap:** calls stop for the rest of the UTC day once they have cost $1.00 (`triage.llm.daily-budget-usd`). A full test run needs more, for example `--triage.llm.daily-budget-usd=5`.
+- **What is tested:** contract tests run the whole path against a WireMock stand-in for the Anthropic API, with a made-up key and no network. They cover the request format and structured output, reading the answer and its token counts, and rate-limit (429) and overload (529) errors. No real call has been made yet. The official Java SDK sends the key as `Authorization: Bearer`, while Anthropic's cURL examples use `x-api-key`; the first real call will confirm the SDK's form works.
+
 ## Documentation
 
 | Document | Contents |
