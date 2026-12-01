@@ -12,12 +12,12 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 1. Data ingestion | 7 | 7 | 12–16 h |
 | 2. Ground truth and eval dataset | 6 | 6 | 10–14 h |
 | 3. LLM classification ⭐ | 9 | 9 | 14–18 h |
-| 4. Review UI | 6 | 0 | 10–14 h |
+| 4. Review UI | 6 | 1 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 0 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **39** | **≈ 100–140 h** |
+| **Core total** | **68** | **40** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -31,7 +31,7 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 |---|---|---|
 | 🏁 M1 | Walking skeleton | App + database + CI are green (end of Phase 0). ✅ Reached 2026-11-26 |
 | 🏁 M2 | Data in | ~5,000 issues imported, eval sets frozen, baseline measured (end of Phase 2). ✅ Reached 2026-11-30 (20,000 issues) |
-| 🏁 M3 | **MVP** | LLM triage with measured accuracy, visible on a page (Phase 3 + P4.1) |
+| 🏁 M3 | **MVP** | LLM triage with measured accuracy, visible on a page (Phase 3 + P4.1). ✅ Reached 2026-12-01 |
 | 🏁 M4 | Full pipeline | Review workflow, duplicates, background jobs, webhooks (end of Phase 6) |
 | 🏁 M5 | Launch | Replies, deployed demo, polished README (end of Phase 8) |
 
@@ -303,10 +303,19 @@ Design: [DESIGN §8](DESIGN.md#8-triage)
 
 Design: [ADR-0006](adr/0006-server-side-ui-thymeleaf-htmx.md)
 
-- [ ] **P4.1 ⭐ Issues page:** a list showing predicted vs. actual labels, filters (disagreements, needs review), and an issue detail page with the rationale.
-  *Done when:* MockMvc tests pass and the page works on a laptop screen.
+- [x] **P4.1 ⭐ Issues page:** a list showing predicted vs. actual labels, filters (disagreements, needs review), and an issue detail page with the rationale.
+  *Done 2026-12-01:*
+  - **Reading results:** `TriageResults` in the `triage` module, implemented by `TriageResultQueries` with plain SQL:
+    - `list(repo, filter)` gives the newest result per issue (`DISTINCT ON`), highest number first, filtered by `ALL`, `DISAGREEMENTS` or `NEEDS_REVIEW` (which includes `INVALID_OUTPUT`);
+    - `find(repo, number)` gives the issue with its whole history, newest first;
+    - the maintainers' category comes from the labels through `LabelMapping`, the same rule the eval uses.
+  - **New `web` module:** `IssuesController` serves `/issues?filter=all|disagreements|needs-review`, `/issues/{number}` (404 when never classified), and `/` (redirects to `/issues`). An unknown filter gets a 400.
+  - **Views:** Thymeleaf views with one small stylesheet (`static/css/app.css`) and `ViewFormats` for UTC times. Disagreements are highlighted. The detail page shows the model's answer next to the maintainers' labels, earlier classifications and the issue text. Every value is escaped with `th:text`, because issue text is untrusted.
+  - **Tests:** `TriageResultQueriesTests` (Testcontainers) covers the newest result winning, each filter, history order, invalid output and unclassified issues. `IssuesControllerTests` (`@WebMvcTest`, `MockMvcTester`) covers the list, filters, a 400, the detail page, a 404, the redirect, and that `<script>` from an issue is shown as text.
+  - **`classify` takes several numbers** (`--number=1,2,3`) and goes on after a failed call. The dev-50 issues were classified to fill the page: 50 results, none invalid.
+  - **Checked in the browser at 1366×768:** list, filters and detail page. A browser in dark mode had painted dark text on a dark background, so the stylesheet now sets `color-scheme: light`.
 
-🏁 **M3: MVP**. Start applying for jobs now.
+🏁 **M3: MVP** ✅ reached 2026-12-01. Start applying for jobs now.
 
 - [ ] **P4.2 Review actions:** accept or correct with htmx partial updates, stored in a `review_decision` table.
   *Done when:* both actions are stored and tested.

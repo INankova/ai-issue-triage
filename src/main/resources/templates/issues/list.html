@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/page :: head('Issues')}"></head>
+<body>
+<header th:replace="~{fragments/page :: header}"></header>
+<main>
+    <h1>Issues</h1>
+    <p class="intro">
+        Each row is the newest classification of an issue, next to the category its maintainers' labels give it.
+        Rows where the two differ are marked.
+    </p>
+
+    <nav class="filters" aria-label="Filter">
+        <a href="/issues?filter=all" th:classappend="${filter == 'all'} ? 'current'">All</a>
+        <a href="/issues?filter=disagreements" th:classappend="${filter == 'disagreements'} ? 'current'">Disagreements</a>
+        <a href="/issues?filter=needs-review" th:classappend="${filter == 'needs-review'} ? 'current'">Needs review</a>
+    </nav>
+
+    <p th:if="${issues.empty}" class="empty">No issues to show.</p>
+
+    <table th:unless="${issues.empty}">
+        <thead>
+        <tr>
+            <th class="number">#</th>
+            <th>Title</th>
+            <th>Predicted</th>
+            <th>Maintainers</th>
+            <th class="number">Confidence</th>
+            <th>Status</th>
+            <th>Classified</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="issue : ${issues}" th:class="${issue.disagrees()} ? 'disagrees'">
+            <td class="number"><a th:href="@{/issues/{n}(n=${issue.number()})}" th:text="${issue.number()}">101</a></td>
+            <td><a th:href="@{/issues/{n}(n=${issue.number()})}" th:text="${issue.title()}">Startup fails</a></td>
+            <td><span class="category" th:text="${issue.predicted()} ?: 'no answer'">BUG</span></td>
+            <td><span class="category" th:text="${issue.actual()} ?: '–'">BUG</span></td>
+            <td class="number"
+                th:text="${issue.confidence() != null} ? ${#numbers.formatDecimal(issue.confidence(), 1, 2, 'POINT')} : '–'">
+                0.90
+            </td>
+            <td><span class="status" th:classappend="${#strings.toLowerCase(issue.status())}"
+                      th:text="${issue.status()}">NEEDS_REVIEW</span></td>
+            <td class="when" th:text="${@formats.utc(issue.classifiedAt())}">2026-12-01 10:05:00 UTC</td>
+        </tr>
+        </tbody>
+    </table>
+</main>
+</body>
+</html>

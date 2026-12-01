@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<!-- Parts every page shares. Issue text is untrusted, so pages use th:text (escaped), never th:utext. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:fragment="head(title)">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${title} + ' · AI Issue Triage'">AI Issue Triage</title>
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+</head>
+<body>
+<header th:fragment="header" class="site">
+    <a class="brand" href="/issues">AI Issue Triage</a>
+    <span class="tagline">Spring Boot issues, classified by a local LLM and compared with the maintainers' labels</span>
+</header>
+</body>
+</html>

@@ -1,5 +1,6 @@
 package io.github.inankova.triage.triage.internal;
 
+import io.github.inankova.triage.llm.LlmException;
 import io.github.inankova.triage.triage.IssueTriage;
 import io.github.inankova.triage.triage.SavedTriage;
 import io.github.inankova.triage.triage.TriageOutcome.InvalidOutput;
@@ -7,6 +8,7 @@ import io.github.inankova.triage.triage.TriageOutcome.Valid;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,12 +18,15 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 /**
- * Classifies one stored issue with the real model and saves the result (ROADMAP P3.4). It exists only with the
+ * Classifies stored issues with the real model and saves the results (ROADMAP P3.4, P4.1). It exists only with the
  * {@code classify} profile, which turns the web server off. Combine it with a provider profile:
  *
  * <pre>
- * .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local,classify" "-Dspring-boot.run.arguments=--number=39034"
+ * .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local,classify" "-Dspring-boot.run.arguments=--number=39034,39065"
  * </pre>
+ *
+ * <p>Several numbers, separated by commas, are classified one after another, for example to fill the issues page. A
+ * failed model call is logged and the next issue goes on; the daily budget cap stops the whole run.
  */
 @Component
 @Profile("classify")
@@ -43,12 +48,24 @@ class ClassifyCommand implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) {
         String repo = option(args, "repo", DEFAULT_REPO);
-        String numberText = option(args, "number", null);
-        if (numberText == null) {
-            throw new IllegalArgumentException("--number is required, for example --number=39034");
+        String numbers = option(args, "number", null);
+        if (numbers == null) {
+            throw new IllegalArgumentException("--number is required, for example --number=39034 or --number=1,2,3");
         }
-        int number = Integer.parseInt(numberText);
+        List<Integer> parsed = Arrays.stream(numbers.split(","))
+                .map(String::strip)
+                .map(Integer::parseInt)
+                .toList();
+        for (int number : parsed) {
+            try {
+                classify(repo, number);
+            } catch (LlmException e) {
+                log.warn("{}#{}: no result, the model call failed: {}", repo, number, e.getMessage());
+            }
+        }
+    }
 
+    private void classify(String repo, int number) {
         Instant start = clock.instant();
         SavedTriage saved = triage.triage(repo, number);
         long seconds = Duration.between(start, clock.instant()).toSeconds();

@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/page :: head('Issue #' + ${issue.number()})}"></head>
+<body>
+<header th:replace="~{fragments/page :: header}"></header>
+<main th:with="latest=${issue.latest()}">
+    <p><a href="/issues">← All issues</a></p>
+    <h1><span class="muted" th:text="'#' + ${issue.number()}">#102</span> <span th:text="${issue.title()}">Title</span></h1>
+    <p><a th:href="${issue.htmlUrl()}" th:text="${issue.htmlUrl()}" rel="noopener">GitHub link</a></p>
+
+    <div class="columns">
+        <section class="card">
+            <h2>Model</h2>
+            <dl>
+                <dt>Category</dt>
+                <dd><span class="category" th:text="${latest.category()} ?: 'no answer'">BUG</span></dd>
+                <dt>Regression</dt>
+                <dd th:text="${latest.regression() != null} ? (${latest.regression()} ? 'yes' : 'no') : '–'">no</dd>
+                <dt>Confidence</dt>
+                <dd th:text="${latest.confidence() != null} ? ${#numbers.formatDecimal(latest.confidence(), 1, 2, 'POINT')} : '–'">0.60</dd>
+                <dt>Status</dt>
+                <dd><span class="status" th:classappend="${#strings.toLowerCase(latest.status())}"
+                          th:text="${latest.status()}">NEEDS_REVIEW</span></dd>
+                <dt th:text="${latest.rationale() != null} ? 'Rationale' : 'Why there is no answer'">Rationale</dt>
+                <dd th:text="${latest.rationale()} ?: ${latest.error()}">The docs describe the wrong default.</dd>
+                <dt>Made by</dt>
+                <dd th:text="${latest.model()} + ', prompt ' + ${latest.promptVersion()} + ', ' + ${latest.attempts()} + ' attempt(s), ' + ${@formats.utc(latest.classifiedAt())}">
+                    llama3.2, prompt v1
+                </dd>
+            </dl>
+        </section>
+
+        <section class="card">
+            <h2>Maintainers</h2>
+            <dl>
+                <dt>Category</dt>
+                <dd><span class="category" th:text="${issue.actual()} ?: 'no label maps to a category'">DOCUMENTATION</span></dd>
+                <dt>Labels</dt>
+                <dd><span class="label" th:each="label : ${issue.labels()}" th:text="${label}">type: documentation</span></dd>
+            </dl>
+        </section>
+    </div>
+
+    <section th:if="${issue.results().size() > 1}">
+        <h2>Earlier classifications</h2>
+        <table>
+            <thead>
+            <tr><th>Classified</th><th>Category</th><th class="number">Confidence</th><th>Status</th><th>Prompt</th></tr>
+            </thead>
+            <tbody>
+            <tr th:each="result, row : ${issue.results()}" th:unless="${row.first}">
+                <td class="when" th:text="${@formats.utc(result.classifiedAt())}">2026-12-01 09:00:00 UTC</td>
+                <td th:text="${result.category()} ?: 'no answer'">QUESTION</td>
+                <td class="number" th:text="${result.confidence() != null} ? ${#numbers.formatDecimal(result.confidence(), 1, 2, 'POINT')} : '–'">0.70</td>
+                <td th:text="${result.status()}">NEEDS_REVIEW</td>
+                <td th:text="${result.promptVersion()}">v1</td>
+            </tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section>
+        <h2>Issue text</h2>
+        <pre class="body" th:text="${issue.body()} ?: '(no text)'">Body text</pre>
+    </section>
+</main>
+</body>
+</html>
