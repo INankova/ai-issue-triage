@@ -11,13 +11,13 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 0. Foundations | 17 | 17 | 8–12 h |
 | 1. Data ingestion | 7 | 7 | 12–16 h |
 | 2. Ground truth and eval dataset | 6 | 6 | 10–14 h |
-| 3. LLM classification ⭐ | 9 | 7 | 14–18 h |
+| 3. LLM classification ⭐ | 9 | 8 | 14–18 h |
 | 4. Review UI | 6 | 0 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 0 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **37** | **≈ 100–140 h** |
+| **Core total** | **68** | **38** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -273,8 +273,14 @@ Design: [DESIGN §8](DESIGN.md#8-triage)
   - No model reaches 95% precision at any threshold.
   - **[ADR-0010](adr/0010-default-local-model.md) keeps `llama3.2` (3B) as the default.** 1B is unusable. 8B is no better (the gap is within the noise of 200 issues) but 2.7 times slower, with twice the memory. The choice uses dev only, so 1B and 8B have no test runs.
   - The comparison table is in ADR-0010, the rows in the experiment log, and the summaries in `docs/eval-results/`.
-- [ ] **P3.8 Cost guardrails:** a content-hash cache, a daily budget cap in the gateway (it matters once the `cloud` profile is on), and cost metrics.
-  *Done when:* a test proves the cap stops calls, and re-importing doesn't re-classify unchanged issues.
+- [x] **P3.8 Cost guardrails:** a content-hash cache, a daily budget cap in the gateway (it matters once the `cloud` profile is on), and cost metrics.
+  *Done 2026-12-01:*
+  - **Content-hash cache:** `triage_result` now stores the issue's `content_hash` (migration V6). `TriageService` returns the newest valid result with the same hash and prompt version instead of calling the model, and marks it `reused`. Invalid output gets another try, and a new prompt version classifies again. With the real model, #39034 took 13 s the first time and 0 s the second.
+  - **Daily budget cap:** before each call, the gateway sums today's `llm_call` costs (UTC day; V6 adds an index on `created_at`). Once they reach `triage.llm.daily-budget-usd`, it throws `LlmBudgetExceededException` without calling the model. The default is $1.00; local calls cost $0, so it matters once a hosted provider is on. Parallel calls can overshoot by the calls already under way.
+  - **Metrics:** Micrometer counters `llm.tokens` (tags model, purpose, type) and `llm.cost.usd` (model, purpose), next to Spring AI's own observations.
+  - **Tests:**
+    - `SpringAiLlmGatewayTests` covers the cap reached (the model is never called), yesterday's spending not counting, no cap set, and the metric values.
+    - `IssueTriageIntegrationTests` covers a re-import with the same text and a new label (no second model call, the same result), a changed body (classified again), and invalid output (tried again).
 - [ ] **P3.9 Hosted provider, implemented but off:** add the Spring AI Anthropic integration behind the `cloud` profile, with model names and prices in `application-cloud.yml`. Contract-test it against a WireMock stub of the provider API (`spring.ai.anthropic.base-url` pointed at WireMock), covering request mapping, structured-output parsing and rate-limit/overload errors. Document in the README how to switch it on.
   *Done when:* the contract tests pass with no API key and no network access, and the README explains the switch.
 

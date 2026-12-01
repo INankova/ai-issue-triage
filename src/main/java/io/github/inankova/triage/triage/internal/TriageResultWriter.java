@@ -20,21 +20,26 @@ class TriageResultWriter {
         this.jdbc = jdbc;
     }
 
-    /** Saves the outcome for an issue and returns the new row's id. */
-    long save(long issueId, TriageOutcome outcome, TriageStatus status, Instant createdAt) {
+    /**
+     * Saves the outcome for an issue and returns the new row's id.
+     *
+     * @param contentHash the issue's content hash when it was classified, so an unchanged issue can reuse the result
+     */
+    long save(long issueId, String contentHash, TriageOutcome outcome, TriageStatus status, Instant createdAt) {
         // A valid outcome fills the answer fields; an invalid one only the error.
         TriageResult result = outcome instanceof Valid valid ? valid.result() : null;
         String error = outcome instanceof InvalidOutput invalid ? invalid.error() : null;
         return jdbc.sql("""
-                        INSERT INTO triage_result (issue_id, llm_call_id, prompt_version, model, category,
-                                                   is_regression, confidence, rationale, status, error, attempts,
-                                                   created_at)
-                        VALUES (:issueId, :llmCallId, :promptVersion, :model, :category,
-                                :regression, :confidence, :rationale, :status, :error, :attempts,
-                                :createdAt)
+                        INSERT INTO triage_result (issue_id, content_hash, llm_call_id, prompt_version, model,
+                                                   category, is_regression, confidence, rationale, status, error,
+                                                   attempts, created_at)
+                        VALUES (:issueId, :contentHash, :llmCallId, :promptVersion, :model,
+                                :category, :regression, :confidence, :rationale, :status, :error,
+                                :attempts, :createdAt)
                         RETURNING id
                         """)
                 .param("issueId", issueId)
+                .param("contentHash", contentHash)
                 .param("llmCallId", outcome.callId())
                 .param("promptVersion", outcome.promptVersion())
                 .param("model", outcome.model())
