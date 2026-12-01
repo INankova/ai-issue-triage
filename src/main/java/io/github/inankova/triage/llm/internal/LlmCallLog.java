@@ -59,4 +59,12 @@ class LlmCallLog {
                 .query(Long.class)
                 .single();
     }
+
+    /** What all calls that started at or after {@code from} cost together, every purpose and provider included. */
+    BigDecimal costSince(Instant from) {
+        return jdbc.sql("SELECT coalesce(sum(cost_usd), 0) FROM llm_call WHERE created_at >= :from")
+                .param("from", from.atOffset(ZoneOffset.UTC))
+                .query(BigDecimal.class)
+                .single();
+    }
 }

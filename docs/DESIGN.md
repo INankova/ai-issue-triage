@@ -160,7 +160,7 @@ All schema changes go through Flyway migrations (`src/main/resources/db/migratio
 | `import_run` | `id`, `repo`, `started_at`, `finished_at`, `issues_seen`, `issues_upserted`, `status`, `error` | Import history and statistics |
 | `issue_embedding` | `issue_id`, `model`, `embedding vector(N)`, `created_at` | HNSW index with `vector_cosine_ops`. N is fixed by the chosen model; changing models means a new migration |
 | `llm_call` | `id`, `purpose`, `provider`, `model`, `prompt_version`, `input_tokens`, `output_tokens`, `cost_usd`, `latency_ms`, `status`, `error`, `created_at` | Audit trail and the source of every cost number |
-| `triage_result` | `id`, `issue_id`, `llm_call_id`, `prompt_version`, `model`, `category`, `is_regression`, `confidence`, `rationale`, `status`, `error`, `attempts`, `created_at` | `status`: `AUTO_ACCEPTED`, `NEEDS_REVIEW` or `INVALID_OUTPUT`. An `INVALID_OUTPUT` row has only `error`; a valid one has every answer field. `attempts` is 2 when the retry was needed. `needs_info` comes back with its ground truth (P3.2) |
+| `triage_result` | `id`, `issue_id`, `content_hash`, `llm_call_id`, `prompt_version`, `model`, `category`, `is_regression`, `confidence`, `rationale`, `status`, `error`, `attempts`, `created_at` | `status`: `AUTO_ACCEPTED`, `NEEDS_REVIEW` or `INVALID_OUTPUT`. An `INVALID_OUTPUT` row has only `error`; a valid one has every answer field. `attempts` is 2 when the retry was needed. `content_hash` is the issue's at classification time: an unchanged issue reuses its valid result (P3.8). `needs_info` comes back with its ground truth (P3.2) |
 | `duplicate_candidate` | `id`, `issue_id`, `candidate_issue_id`, `rank`, `similarity`, `judge_verdict`, `judge_confidence`, `rationale` | |
 | `reply_draft` | `id`, `issue_id`, `llm_call_id`, `body_markdown`, `citations jsonb`, `status`, `created_at` | `status`: `DRAFT`, `APPROVED` or `REJECTED` |
 | `review_decision` | `id`, `issue_id`, `target_type`, `target_id`, `decision`, `corrected_value jsonb`, `reviewer`, `created_at` | `decision`: `ACCEPT`, `CORRECT` or `REJECT` |
@@ -356,8 +356,9 @@ The rough estimate below assumes about 1,500 input and 200 output tokens per iss
 The default model is **chosen by the eval** (quality vs. cost vs. latency, P3.7), not by guessing. The README reports the *measured* cost per 1,000 issues.
 
 **Cost controls**
-- A content-hash cache, so unchanged issues are never re-classified.
-- A daily budget cap in the `llm` gateway.
+- A content-hash cache, so unchanged issues are never re-classified. `TriageService` reuses the newest valid result with the same `content_hash` and prompt version (P3.8).
+- A daily budget cap in the `llm` gateway: once the calls of the current UTC day have cost `triage.llm.daily-budget-usd` (default $1.00), further calls are refused with `LlmBudgetExceededException` (P3.8).
+- Metrics `llm.tokens` and `llm.cost.usd` per model and purpose (§15).
 - Provider prompt caching for long static instructions, where available.
 - Batch backfill as a stretch goal.
 

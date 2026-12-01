@@ -55,14 +55,16 @@ class ClassifyCommand implements ApplicationRunner {
         switch (saved.outcome()) {
             case Valid valid ->
                 log.info(
-                        "{}#{}: {} (regression {}, confidence {}) in {} s, {} attempt(s); {}: \"{}\"",
+                        "{}#{}: {} (regression {}, confidence {}) in {} s, {}; {}: \"{}\"",
                         repo,
                         number,
                         valid.result().category(),
                         valid.result().regression(),
                         valid.result().confidence(),
                         seconds,
-                        valid.attempts(),
+                        saved.reused()
+                                ? "reused result #" + saved.id() + " (the issue hasn't changed)"
+                                : valid.attempts() + " attempt(s)",
                         saved.status(),
                         valid.result().rationale());
             case InvalidOutput invalid ->

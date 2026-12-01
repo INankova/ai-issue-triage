@@ -8,6 +8,7 @@ import io.github.inankova.triage.issues.IssueRepository;
 import io.github.inankova.triage.issues.IssueSnapshot;
 import io.github.inankova.triage.issues.IssueState;
 import io.github.inankova.triage.issues.IssueWriter;
+import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -86,39 +87,102 @@ class IssueTriageIntegrationTests {
 
     private final JdbcClient jdbc;
 
+    private final EntityManager entityManager;
+
     IssueTriageIntegrationTests(
             @Autowired IssueTriage triage,
             @Autowired IssueWriter issueWriter,
             @Autowired IssueRepository issues,
             @Autowired ScriptedChatModel model,
-            @Autowired JdbcClient jdbc) {
+            @Autowired JdbcClient jdbc,
+            @Autowired EntityManager entityManager) {
         this.triage = triage;
         this.issueWriter = issueWriter;
         this.issues = issues;
         this.model = model;
         this.jdbc = jdbc;
+        this.entityManager = entityManager;
     }
 
     @BeforeEach
     void storeAnIssueAndResetTheModel() {
         model.answers.clear();
         model.prompts.clear();
-        issueWriter.upsert(new IssueSnapshot(
+        issueWriter.upsert(issue101("After upgrading to 3.5.0 the app no longer starts.", List.of()));
+    }
+
+    @Test
+    void reusesTheResultWhenAReimportLeavesTheIssueUnchanged() {
+        model.answers.add(VALID);
+        SavedTriage first = triage.triage(REPO, 101);
+
+        // The next import brings the same title and body; a new label doesn't change the content hash.
+        reimport(issue101("After upgrading to 3.5.0 the app no longer starts.", List.of("type: bug")));
+        SavedTriage second = triage.triage(REPO, 101);
+
+        assertThat(model.prompts).hasSize(1); // no second model call
+        assertThat(first.reused()).isFalse();
+        assertThat(second.reused()).isTrue();
+        assertThat(second.id()).isEqualTo(first.id());
+        assertThat(second.status()).isEqualTo(first.status());
+        assertThat(second.outcome()).isEqualTo(first.outcome());
+    }
+
+    @Test
+    void classifiesAgainWhenTheIssueChanged() {
+        model.answers.add(VALID);
+        model.answers.add(VALID);
+        SavedTriage first = triage.triage(REPO, 101);
+
+        reimport(issue101("After upgrading to 3.5.0 the app no longer starts. Here is a sample.", List.of()));
+        SavedTriage second = triage.triage(REPO, 101);
+
+        assertThat(model.prompts).hasSize(2);
+        assertThat(second.reused()).isFalse();
+        assertThat(second.id()).isNotEqualTo(first.id());
+    }
+
+    @Test
+    void triesAgainAfterInvalidOutputInsteadOfReusingIt() {
+        model.answers.add("I think this is a bug.");
+        model.answers.add("Still a bug, I promise.");
+        model.answers.add(VALID);
+        triage.triage(REPO, 101);
+
+        SavedTriage second = triage.triage(REPO, 101);
+
+        assertThat(second.reused()).isFalse();
+        assertThat(second.status()).isEqualTo(TriageStatus.NEEDS_REVIEW);
+        assertThat(model.prompts).hasSize(3);
+    }
+
+    /**
+     * Stores the issue again, the way the next import would. The test's transaction keeps the issue JPA has already
+     * loaded, which wouldn't see the change made with plain SQL, so it is cleared here. The app itself reads each issue in
+     * a short transaction of its own.
+     */
+    private void reimport(IssueSnapshot issue) {
+        issueWriter.upsert(issue);
+        entityManager.clear();
+    }
+
+    private static IssueSnapshot issue101(String body, List<String> labels) {
+        return new IssueSnapshot(
                 9_000_101L,
                 REPO,
                 101,
                 "Startup fails after upgrade",
-                "After upgrading to 3.5.0 the app no longer starts.",
+                body,
                 IssueState.OPEN,
                 null,
-                List.of(),
+                labels,
                 "example-user-1",
                 false,
                 "https://github.com/spring-projects/spring-boot/issues/101",
                 0,
                 Instant.parse("2025-03-01T00:00:00Z"),
                 Instant.parse("2025-03-01T00:00:00Z"),
-                null));
+                null);
     }
 
     @Test

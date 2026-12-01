@@ -16,10 +16,17 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param outputPricePerMillion US dollars per million output tokens
  * @param readTimeout how long to wait for a model's answer; much longer than the 30 s the app's other HTTP clients
  *     wait, because a local model on a CPU can take a minute for a long issue (P3.6)
+ * @param dailyBudgetUsd the most the model calls of one UTC day may cost; once today's calls reach it, the gateway
+ *     refuses further calls (P3.8). {@code null} means no cap. Local models cost $0, so the cap matters once a hosted
+ *     provider is on (P3.9)
  */
 @ConfigurationProperties("triage.llm")
 public record LlmProperties(
-        String provider, BigDecimal inputPricePerMillion, BigDecimal outputPricePerMillion, Duration readTimeout) {
+        String provider,
+        BigDecimal inputPricePerMillion,
+        BigDecimal outputPricePerMillion,
+        Duration readTimeout,
+        BigDecimal dailyBudgetUsd) {
 
     private static final BigDecimal MILLION = BigDecimal.valueOf(1_000_000);
 
@@ -30,6 +37,10 @@ public record LlmProperties(
         inputPricePerMillion = inputPricePerMillion == null ? BigDecimal.ZERO : inputPricePerMillion;
         outputPricePerMillion = outputPricePerMillion == null ? BigDecimal.ZERO : outputPricePerMillion;
         readTimeout = readTimeout == null ? DEFAULT_READ_TIMEOUT : readTimeout;
+        if (dailyBudgetUsd != null && dailyBudgetUsd.signum() < 0) {
+            throw new IllegalArgumentException(
+                    "triage.llm.daily-budget-usd must not be negative, was " + dailyBudgetUsd);
+        }
     }
 
     /** {@code inputTokens × inputPrice + outputTokens × outputPrice}, with prices per million tokens (DESIGN §14). */

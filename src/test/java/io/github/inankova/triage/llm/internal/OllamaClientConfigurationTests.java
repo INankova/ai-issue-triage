@@ -17,7 +17,7 @@ class OllamaClientConfigurationTests {
             .withBean(RestClient.Builder.class, RestClient::builder)
             .withBean(
                     LlmProperties.class,
-                    () -> new LlmProperties("ollama", BigDecimal.ZERO, BigDecimal.ZERO, Duration.ofMinutes(3)));
+                    () -> new LlmProperties("ollama", BigDecimal.ZERO, BigDecimal.ZERO, Duration.ofMinutes(3), null));
 
     @Test
     void createsTheOllamaClientWhenOllamaIsTheChatModel() {
@@ -35,6 +35,7 @@ class OllamaClientConfigurationTests {
 
     @Test
     void waitsThreeMinutesForAnAnswerByDefault() {
-        assertThat(new LlmProperties(null, null, null, null).readTimeout()).isEqualTo(Duration.ofMinutes(3));
+        assertThat(new LlmProperties(null, null, null, null, null).readTimeout())
+                .isEqualTo(Duration.ofMinutes(3));
     }
 }

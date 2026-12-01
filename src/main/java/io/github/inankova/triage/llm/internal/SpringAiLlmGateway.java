@@ -1,15 +1,19 @@
 package io.github.inankova.triage.llm.internal;
 
+import io.github.inankova.triage.llm.LlmBudgetExceededException;
 import io.github.inankova.triage.llm.LlmException;
 import io.github.inankova.triage.llm.LlmGateway;
 import io.github.inankova.triage.llm.LlmRequest;
 import io.github.inankova.triage.llm.LlmResponse;
 import io.github.inankova.triage.llm.internal.LlmCallLog.LlmCall;
 import io.github.inankova.triage.llm.internal.LlmCallLog.Status;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import org.slf4j.Logger;
@@ -29,8 +33,9 @@ import org.springframework.stereotype.Component;
 
 /**
  * The {@link LlmGateway} on top of Spring AI's {@link ChatModel}, which Spring Boot auto-configures for the active
- * provider (Ollama on the {@code local} profile). It times each call, reads the token counts the provider reports,
- * prices them and logs the call, then returns the answer or throws.
+ * provider (Ollama on the {@code local} profile). Before a call it checks the daily budget; after it, it reads the
+ * token counts the provider reports, prices them, logs the call and counts tokens and cost in metrics, then returns the
+ * answer or throws.
  */
 @Component
 class SpringAiLlmGateway implements LlmGateway {
@@ -48,15 +53,20 @@ class SpringAiLlmGateway implements LlmGateway {
 
     private final Clock clock;
 
-    SpringAiLlmGateway(ChatModel chatModel, LlmCallLog callLog, LlmProperties properties, Clock clock) {
+    private final MeterRegistry meters;
+
+    SpringAiLlmGateway(
+            ChatModel chatModel, LlmCallLog callLog, LlmProperties properties, Clock clock, MeterRegistry meters) {
         this.chatModel = chatModel;
         this.callLog = callLog;
         this.properties = properties;
         this.clock = clock;
+        this.meters = meters;
     }
 
     @Override
     public LlmResponse chat(LlmRequest request) {
+        checkDailyBudget();
         Instant start = clock.instant();
         ChatResponse response;
         try {
@@ -98,10 +108,46 @@ class SpringAiLlmGateway implements LlmGateway {
                 Status.OK,
                 null,
                 start));
+        recordMetrics(request.purpose(), model, inputTokens, outputTokens, cost);
         log.debug(
                 "LLM call #{}: {} tokens in, {} out, {} ms on {}", callId, inputTokens, outputTokens, latencyMs, model);
         return new LlmResponse(
                 callId, text(response), model, inputTokens, outputTokens, cost, Duration.ofMillis(latencyMs));
+    }
+
+    /**
+     * Refuses the call when the calls of the current UTC day have already cost the daily budget (P3.8). It checks what
+     * was spent before this call, so parallel calls can overshoot the budget by the few calls already under way.
+     */
+    private void checkDailyBudget() {
+        BigDecimal budget = properties.dailyBudgetUsd();
+        if (budget == null) {
+            return;
+        }
+        Instant startOfDay = clock.instant().truncatedTo(ChronoUnit.DAYS); // midnight UTC
+        BigDecimal spentToday = callLog.costSince(startOfDay);
+        if (spentToday.compareTo(budget) >= 0) {
+            throw new LlmBudgetExceededException(spentToday, budget);
+        }
+    }
+
+    /** {@code llm.tokens} and {@code llm.cost.usd} (DESIGN §15), next to the observations Spring AI emits itself. */
+    private void recordMetrics(String purpose, String model, int inputTokens, int outputTokens, BigDecimal cost) {
+        Counter.builder("llm.tokens")
+                .description("Tokens sent to and received from language models")
+                .tags("model", model, "purpose", purpose, "type", "input")
+                .register(meters)
+                .increment(inputTokens);
+        Counter.builder("llm.tokens")
+                .description("Tokens sent to and received from language models")
+                .tags("model", model, "purpose", purpose, "type", "output")
+                .register(meters)
+                .increment(outputTokens);
+        Counter.builder("llm.cost.usd")
+                .description("What language model calls cost, in US dollars")
+                .tags("model", model, "purpose", purpose)
+                .register(meters)
+                .increment(cost.doubleValue());
     }
 
     private Prompt prompt(LlmRequest request) {

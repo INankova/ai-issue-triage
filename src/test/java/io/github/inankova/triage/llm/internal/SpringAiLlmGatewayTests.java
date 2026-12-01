@@ -1,12 +1,18 @@
 package io.github.inankova.triage.llm.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.assertj.core.api.Assertions.within;
 
 import io.github.inankova.triage.TestcontainersConfiguration;
+import io.github.inankova.triage.llm.LlmBudgetExceededException;
 import io.github.inankova.triage.llm.LlmException;
 import io.github.inankova.triage.llm.LlmRequest;
 import io.github.inankova.triage.llm.LlmResponse;
+import io.github.inankova.triage.llm.internal.LlmCallLog.LlmCall;
+import io.github.inankova.triage.llm.internal.LlmCallLog.Status;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
@@ -44,7 +50,8 @@ class SpringAiLlmGatewayTests {
     private static final Instant NOW = Instant.parse("2026-11-30T09:00:00Z");
 
     /** Local models are free. */
-    private static final LlmProperties LOCAL = new LlmProperties("ollama", BigDecimal.ZERO, BigDecimal.ZERO, null);
+    private static final LlmProperties LOCAL =
+            new LlmProperties("ollama", BigDecimal.ZERO, BigDecimal.ZERO, null, null);
 
     private static final LlmRequest REQUEST =
             new LlmRequest("smoke", "v1", "You answer with one word.", "Reply with the word pong.");
@@ -55,6 +62,8 @@ class SpringAiLlmGatewayTests {
     private final JdbcClient jdbc;
 
     private final TestClock clock = new TestClock(NOW);
+
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
 
     /** Every prompt the stubbed model received. */
     private final List<Prompt> prompts = new ArrayList<>();
@@ -83,7 +92,7 @@ class SpringAiLlmGatewayTests {
     void logsEveryCallWithTokensCostAndLatency() {
         // A hosted model at $2 per million input tokens and $10 per million output tokens:
         // 1,500 × 2 / 1,000,000 + 200 × 10 / 1,000,000 = 0.003 + 0.002 = $0.005.
-        LlmProperties hosted = new LlmProperties("anthropic", new BigDecimal("2"), new BigDecimal("10"), null);
+        LlmProperties hosted = new LlmProperties("anthropic", new BigDecimal("2"), new BigDecimal("10"), null, null);
 
         LlmResponse response =
                 gateway(modelAnswering(() -> pong(1500, 200)), hosted).chat(REQUEST);
@@ -136,6 +145,56 @@ class SpringAiLlmGatewayTests {
     }
 
     @Test
+    void countsTokensAndCostInMetrics() {
+        LlmProperties hosted = new LlmProperties("anthropic", new BigDecimal("2"), new BigDecimal("10"), null, null);
+
+        gateway(modelAnswering(() -> pong(1500, 200)), hosted).chat(REQUEST);
+
+        assertThat(meters.get("llm.tokens")
+                        .tags("model", "llama3.2:latest", "purpose", "smoke", "type", "input")
+                        .counter()
+                        .count())
+                .isEqualTo(1500);
+        assertThat(meters.get("llm.tokens").tags("type", "output").counter().count())
+                .isEqualTo(200);
+        assertThat(meters.get("llm.cost.usd").tags("purpose", "smoke").counter().count())
+                .isCloseTo(0.005, within(1e-9));
+    }
+
+    @Test
+    void refusesACallOnceTodaysSpendingReachesTheDailyBudget() {
+        // Earlier today: two hosted calls for $0.30 each, against a budget of $0.50.
+        saveEarlierCall("2026-11-30T07:00:00Z", "0.30");
+        saveEarlierCall("2026-11-30T08:30:00Z", "0.30");
+
+        assertThatExceptionOfType(LlmBudgetExceededException.class)
+                .isThrownBy(() -> gateway(modelAnswering(() -> pong(10, 1)), withBudget("0.50"))
+                        .chat(REQUEST))
+                .withMessageContaining("$0.60")
+                .withMessageContaining("$0.50");
+        assertThat(prompts).isEmpty(); // the model was never called
+    }
+
+    @Test
+    void countsOnlyTheSpendingOfTheCurrentUtcDay() {
+        saveEarlierCall("2026-11-29T23:59:59Z", "5.00"); // yesterday
+        saveEarlierCall("2026-11-30T00:00:00Z", "0.10"); // today, from midnight
+
+        gateway(modelAnswering(() -> pong(10, 1)), withBudget("0.50")).chat(REQUEST);
+
+        assertThat(prompts).hasSize(1);
+    }
+
+    @Test
+    void hasNoCapWhenNoBudgetIsSet() {
+        saveEarlierCall("2026-11-30T07:00:00Z", "100.00");
+
+        gateway(modelAnswering(() -> pong(10, 1)), LOCAL).chat(REQUEST);
+
+        assertThat(prompts).hasSize(1);
+    }
+
+    @Test
     void logsAFailedCallAndThrows() {
         ChatModel down = modelAnswering(() -> {
             throw new IllegalStateException("I/O error: Connection refused");
@@ -167,8 +226,30 @@ class SpringAiLlmGatewayTests {
         assertThat(response.model()).isEqualTo("llama3.2");
     }
 
+    private static LlmProperties withBudget(String dailyBudgetUsd) {
+        return new LlmProperties(
+                "anthropic", new BigDecimal("2"), new BigDecimal("10"), null, new BigDecimal(dailyBudgetUsd));
+    }
+
+    /** A call logged earlier, as if by another request, with its cost. */
+    private void saveEarlierCall(String startedAt, String costUsd) {
+        new LlmCallLog(jdbc)
+                .save(new LlmCall(
+                        "triage",
+                        "anthropic",
+                        "claude",
+                        "v1",
+                        1500,
+                        200,
+                        new BigDecimal(costUsd),
+                        1000,
+                        Status.OK,
+                        null,
+                        Instant.parse(startedAt)));
+    }
+
     private SpringAiLlmGateway gateway(ChatModel model, LlmProperties properties) {
-        return new SpringAiLlmGateway(model, new LlmCallLog(jdbc), properties, clock);
+        return new SpringAiLlmGateway(model, new LlmCallLog(jdbc), properties, clock, meters);
     }
 
     /**
