@@ -11,13 +11,13 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 0. Foundations | 17 | 17 | 8–12 h |
 | 1. Data ingestion | 7 | 7 | 12–16 h |
 | 2. Ground truth and eval dataset | 6 | 6 | 10–14 h |
-| 3. LLM classification ⭐ | 9 | 6 | 14–18 h |
+| 3. LLM classification ⭐ | 9 | 7 | 14–18 h |
 | 4. Review UI | 6 | 0 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 0 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **36** | **≈ 100–140 h** |
+| **Core total** | **68** | **37** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -260,8 +260,19 @@ Design: [DESIGN §8](DESIGN.md#8-triage)
     - INVALID is almost never predicted.
   - **Threshold:** on the dev split no confidence threshold keeps 95% precision (1.0 gives 83%), so `auto-accept-threshold` stays unset and every result goes to review.
   - The README results table shows both LLM rows next to the baselines.
-- [ ] **P3.7 Model comparison ($0):** run the same prompt on 2–3 local models of different sizes (e.g. ~1B, ~3B and, if RAM allows, ~7–8B). Compare macro-F1, coverage at 95% precision, p50/p95 latency and memory use. Choose the default and record it in ADR-0010. Hosted rows are added later (S9).
-  *Done when:* the comparison table and ADR-0010 are committed.
+- [x] **P3.7 Model comparison ($0):** run the same prompt on 2–3 local models of different sizes (e.g. ~1B, ~3B and, if RAM allows, ~7–8B). Compare macro-F1, coverage at 95% precision, p50/p95 latency and memory use. Choose the default and record it in ADR-0010. Hosted rows are added later (S9).
+  *Done 2026-12-01:*
+  - The final P3.6 setup (prompt v1 + structured output) ran on the whole dev split with three models of the same family, picked with `--spring.ai.ollama.chat.model`:
+
+    | Model | Macro-F1 | p50 latency per call | Memory |
+    |---|---:|---:|---:|
+    | `llama3.2:1b` | 0.113 (nearly all BUG) | – | 1.5 GB |
+    | `llama3.2` (3B) | **0.519** | 5.5 s | 2.6 GB |
+    | `llama3.1:8b` | 0.455 | 14.7 s | 5.6 GB |
+
+  - No model reaches 95% precision at any threshold.
+  - **[ADR-0010](adr/0010-default-local-model.md) keeps `llama3.2` (3B) as the default.** 1B is unusable. 8B is no better (the gap is within the noise of 200 issues) but 2.7 times slower, with twice the memory. The choice uses dev only, so 1B and 8B have no test runs.
+  - The comparison table is in ADR-0010, the rows in the experiment log, and the summaries in `docs/eval-results/`.
 - [ ] **P3.8 Cost guardrails:** a content-hash cache, a daily budget cap in the gateway (it matters once the `cloud` profile is on), and cost metrics.
   *Done when:* a test proves the cap stops calls, and re-importing doesn't re-classify unchanged issues.
 - [ ] **P3.9 Hosted provider, implemented but off:** add the Spring AI Anthropic integration behind the `cloud` profile, with model names and prices in `application-cloud.yml`. Contract-test it against a WireMock stub of the provider API (`spring.ai.anthropic.base-url` pointed at WireMock), covering request mapping, structured-output parsing and rate-limit/overload errors. Document in the README how to switch it on.
