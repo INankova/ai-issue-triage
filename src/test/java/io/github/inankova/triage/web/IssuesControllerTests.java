@@ -22,13 +22,17 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
-/** The issues page and the issue detail page with its review panel, with the data stubbed (ROADMAP P4.1, P4.2). */
+/**
+ * The issues page and the issue detail page with its review panel, with the data stubbed (ROADMAP P4.1, P4.2). The
+ * panel's forms show only to a signed-in reviewer (P4.5).
+ */
 @WebMvcTest(IssuesController.class)
-@Import(ViewFormats.class)
+@Import({ViewFormats.class, SecurityConfiguration.class})
 class IssuesControllerTests {
 
     private static final String REPO = "spring-projects/spring-boot";
@@ -68,7 +72,8 @@ class IssuesControllerTests {
                 .contains("2026-12-01 10:05 UTC")
                 .contains("href=\"/issues/102\"")
                 .contains("class=\"disagrees\"") // the disagreement is marked
-                .contains("href=\"/queue\""); // the header links to the review queue
+                .contains("href=\"/queue\"") // the header links to the review queue
+                .contains("href=\"/login\""); // and offers a visitor to sign in
     }
 
     @Test
@@ -126,7 +131,8 @@ class IssuesControllerTests {
     }
 
     @Test
-    void offersToAcceptOrCorrectTheNewestClassificationUntilSomeoneDecides() {
+    @WithMockUser(roles = "REVIEWER")
+    void offersAReviewerToAcceptOrCorrectTheNewestClassificationUntilSomeoneDecides() {
         given(results.find(REPO, 102)).willReturn(Optional.of(detail("Wrong default in the docs", "Body text")));
 
         assertThat(mvc.get().uri("/issues/102").exchange())
@@ -135,11 +141,37 @@ class IssuesControllerTests {
                 .contains("hx-post=\"/issues/102/results/7/accept\"")
                 .contains("action=\"/issues/102/results/7/accept\"") // works without JavaScript too
                 .contains("hx-post=\"/issues/102/results/7/correct\"")
+                .contains("name=\"_csrf\"") // each form carries the CSRF token, and htmx sends it with the form
                 .contains("<option value=\"DOCUMENTATION\"")
                 .doesNotContain("<option value=\"BUG\""); // the model's own answer is not a correction
     }
 
     @Test
+    void asksAVisitorToSignInBeforeReviewing() {
+        given(results.find(REPO, 102)).willReturn(Optional.of(detail("Wrong default in the docs", "Body text")));
+
+        assertThat(mvc.get().uri("/issues/102").exchange())
+                .bodyText()
+                .contains("id=\"review\"")
+                .contains("Sign in")
+                .contains("href=\"/login\"")
+                .doesNotContain("hx-post");
+    }
+
+    @Test
+    @WithMockUser(username = "alice", roles = "REVIEWER")
+    void showsWhoIsSignedInWithAWayToSignOut() {
+        given(results.list(REPO, TriageFilter.ALL)).willReturn(List.of());
+
+        assertThat(mvc.get().uri("/issues").exchange())
+                .bodyText()
+                .contains("alice")
+                .contains("action=\"/logout\"")
+                .doesNotContain("href=\"/login\"");
+    }
+
+    @Test
+    @WithMockUser(roles = "REVIEWER")
     void offersOnlyACorrectionWhenTheModelGaveNoAnswer() {
         given(results.find(REPO, 102)).willReturn(Optional.of(detailWithInvalidOutput()));
 

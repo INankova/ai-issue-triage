@@ -328,7 +328,7 @@ The design is two-stage: cheap retrieval first, an expensive judgement only on a
 | Forged webhooks | HMAC verification with a constant-time comparison; requests without a signature are rejected. |
 | Leaked secrets | Environment variables only; `.env` is git-ignored; GitHub secret scanning is on; headers and keys are never logged. |
 | Cost abuse through the public demo | The demo is read-only with no live LLM calls for anonymous users. The `llm` gateway enforces a daily budget cap, and public endpoints are rate-limited (Bucket4j). |
-| Unauthorised review actions | Spring Security form login, a reviewer role, CSRF protection enabled. |
+| Unauthorised review actions | Spring Security form login, a reviewer role, CSRF protection enabled (P4.5). Every `GET` is open; accepting or correcting needs `ROLE_REVIEWER`; anything else is denied. The one reviewer account comes from `TRIAGE_REVIEWER_USERNAME` and `TRIAGE_REVIEWER_PASSWORD`, hashed with BCrypt at startup. Without a password there is no account, and no fallback password. An anonymous htmx request gets `401` with `HX-Redirect: /login`; a plain form post is redirected to sign in. A missing CSRF token, or a user without the role, gets `403`. |
 | Personal data | Store only the public fields we need, never emails. Issue text is never committed to git. |
 | Vulnerable dependencies | Dependabot plus regular upgrades. |
 

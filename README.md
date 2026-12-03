@@ -99,6 +99,18 @@ The reason behind each choice is recorded in [docs/adr](docs/adr/).
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-dev --eval.classifier=b1"
 ```
 
+### Signing in as a reviewer
+
+Anyone can browse the issues, the review queue and the dashboard without an account. Accepting or correcting a classification needs the one reviewer account, which comes from two environment variables. Without a password there is no account, and the app is read-only.
+
+```powershell
+$env:TRIAGE_REVIEWER_USERNAME = "reviewer"   # optional; "reviewer" is the default
+$env:TRIAGE_REVIEWER_PASSWORD = "<a password of your choice>"
+.\mvnw.cmd spring-boot:run                   # then sign in at http://localhost:8080/login
+```
+
+The password is hashed with BCrypt at startup and never logged. Every review action also needs the CSRF token, which each form carries.
+
 ### Switching on a hosted model (optional, costs money)
 
 Everything above runs at $0 on Ollama. A hosted model from Anthropic is implemented behind the `cloud` profile and stays off until you add a key ([ADR-0009](docs/adr/0009-free-by-default-local-models.md)). It goes through the same `llm` gateway, so every call is still logged with its tokens and cost, and the daily budget cap applies.
