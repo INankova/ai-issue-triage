@@ -41,6 +41,8 @@
         </section>
     </div>
 
+    <section th:replace="~{issues/review :: panel}"></section>
+
     <section th:if="${issue.results().size() > 1}">
         <h2>Earlier classifications</h2>
         <table>
@@ -59,7 +61,8 @@
         </table>
     </section>
 
-    <section>
+    <!-- hx-disable: htmx ignores any hx-* attributes in here. th:text escapes them already; this is a second guard. -->
+    <section hx-disable>
         <h2>Issue text</h2>
         <pre class="body" th:text="${issue.body()} ?: '(no text)'">Body text</pre>
     </section>

@@ -1,0 +1,68 @@
+package io.github.inankova.triage.review.internal;
+
+import io.github.inankova.triage.issues.Category;
+import io.github.inankova.triage.review.Decision;
+import io.github.inankova.triage.review.ReviewDecision;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Optional;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+
+/** Writes and reads {@code review_decision} (migration V7) with plain SQL. */
+@Component
+class ReviewDecisionStore {
+
+    private final JdbcClient jdbc;
+
+    ReviewDecisionStore(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    /**
+     * Saves a decision, unless the classification already has one.
+     *
+     * @return the saved decision, or empty when one was there already; that one is kept
+     */
+    Optional<ReviewDecision> save(
+            long triageResultId, Decision decision, Category correctedCategory, Instant decidedAt) {
+        // ON CONFLICT DO NOTHING inserts nothing when the UNIQUE triage_result_id is taken, so RETURNING gives no row.
+        // Two clicks at the same moment can't both win, because the database decides.
+        return jdbc.sql("""
+                        INSERT INTO review_decision (triage_result_id, decision, corrected_category, created_at)
+                        VALUES (:triageResultId, :decision, :correctedCategory, :decidedAt)
+                        ON CONFLICT (triage_result_id) DO NOTHING
+                        RETURNING id, triage_result_id, decision, corrected_category, created_at
+                        """)
+                .param("triageResultId", triageResultId)
+                .param("decision", decision.name())
+                .param("correctedCategory", correctedCategory == null ? null : correctedCategory.name())
+                .param("decidedAt", decidedAt.atOffset(ZoneOffset.UTC))
+                .query((rs, row) -> decision(rs))
+                .optional();
+    }
+
+    Optional<ReviewDecision> find(long triageResultId) {
+        return jdbc.sql("""
+                        SELECT id, triage_result_id, decision, corrected_category, created_at
+                        FROM review_decision
+                        WHERE triage_result_id = :triageResultId
+                        """)
+                .param("triageResultId", triageResultId)
+                .query((rs, row) -> decision(rs))
+                .optional();
+    }
+
+    private static ReviewDecision decision(ResultSet rs) throws SQLException {
+        String corrected = rs.getString("corrected_category");
+        return new ReviewDecision(
+                rs.getLong("id"),
+                rs.getLong("triage_result_id"),
+                Decision.valueOf(rs.getString("decision")),
+                corrected == null ? null : Category.valueOf(corrected),
+                rs.getObject("created_at", OffsetDateTime.class).toInstant());
+    }
+}

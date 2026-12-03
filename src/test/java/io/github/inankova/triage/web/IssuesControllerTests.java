@@ -5,6 +5,9 @@ import static io.github.inankova.triage.issues.Category.DOCUMENTATION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 
+import io.github.inankova.triage.review.Decision;
+import io.github.inankova.triage.review.ReviewDecision;
+import io.github.inankova.triage.review.Reviews;
 import io.github.inankova.triage.triage.TriageFilter;
 import io.github.inankova.triage.triage.TriageResults;
 import io.github.inankova.triage.triage.TriageStatus;
@@ -23,7 +26,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
-/** The issues page and the issue detail page, with the data stubbed (ROADMAP P4.1). */
+/** The issues page and the issue detail page with its review panel, with the data stubbed (ROADMAP P4.1, P4.2). */
 @WebMvcTest(IssuesController.class)
 @Import(ViewFormats.class)
 class IssuesControllerTests {
@@ -42,6 +45,9 @@ class IssuesControllerTests {
 
     @MockitoBean
     private TriageResults results;
+
+    @MockitoBean
+    private Reviews reviews; // no decision unless a test stubs one: Mockito answers an empty Optional
 
     IssuesControllerTests(@Autowired MockMvcTester mvc) {
         this.mvc = mvc;
@@ -119,6 +125,45 @@ class IssuesControllerTests {
     }
 
     @Test
+    void offersToAcceptOrCorrectTheNewestClassificationUntilSomeoneDecides() {
+        given(results.find(REPO, 102)).willReturn(Optional.of(detail("Wrong default in the docs", "Body text")));
+
+        assertThat(mvc.get().uri("/issues/102").exchange())
+                .bodyText()
+                .contains("id=\"review\"")
+                .contains("hx-post=\"/issues/102/results/7/accept\"")
+                .contains("action=\"/issues/102/results/7/accept\"") // works without JavaScript too
+                .contains("hx-post=\"/issues/102/results/7/correct\"")
+                .contains("<option value=\"DOCUMENTATION\"")
+                .doesNotContain("<option value=\"BUG\""); // the model's own answer is not a correction
+    }
+
+    @Test
+    void offersOnlyACorrectionWhenTheModelGaveNoAnswer() {
+        given(results.find(REPO, 102)).willReturn(Optional.of(detailWithInvalidOutput()));
+
+        assertThat(mvc.get().uri("/issues/102").exchange())
+                .bodyText()
+                .doesNotContain("/issues/102/results/8/accept")
+                .contains("hx-post=\"/issues/102/results/8/correct\"")
+                .contains("<option value=\"BUG\"");
+    }
+
+    @Test
+    void showsTheDecisionInsteadOfTheFormsOnceMade() {
+        given(results.find(REPO, 102)).willReturn(Optional.of(detail("Wrong default in the docs", "Body text")));
+        given(reviews.decisionFor(7))
+                .willReturn(Optional.of(new ReviewDecision(
+                        1, 7, Decision.CORRECT, DOCUMENTATION, Instant.parse("2026-12-03T09:30:00Z"))));
+
+        assertThat(mvc.get().uri("/issues/102").exchange())
+                .bodyText()
+                .contains("Corrected to")
+                .contains("2026-12-03 09:30 UTC")
+                .doesNotContain("hx-post");
+    }
+
+    @Test
     void sendsTheHomePageToTheIssues() {
         assertThat(mvc.get().uri("/").exchange()).hasStatus(HttpStatus.FOUND).hasRedirectedUrl("/issues");
     }
@@ -132,6 +177,7 @@ class IssuesControllerTests {
                 List.of("type: documentation"),
                 DOCUMENTATION,
                 List.of(new Result(
+                        7,
                         BUG,
                         false,
                         0.6,
@@ -141,6 +187,28 @@ class IssuesControllerTests {
                         "llama3.2",
                         "v1",
                         1,
+                        CLASSIFIED)));
+    }
+
+    private static TriagedIssueDetail detailWithInvalidOutput() {
+        return new TriagedIssueDetail(
+                102,
+                "Wrong default in the docs",
+                "Body text",
+                "https://github.com/spring-projects/spring-boot/issues/102",
+                List.of("type: documentation"),
+                DOCUMENTATION,
+                List.of(new Result(
+                        8,
+                        null,
+                        null,
+                        null,
+                        null,
+                        TriageStatus.INVALID_OUTPUT,
+                        "the answer contains no JSON object",
+                        "llama3.2",
+                        "v1",
+                        2,
                         CLASSIFIED)));
     }
 }

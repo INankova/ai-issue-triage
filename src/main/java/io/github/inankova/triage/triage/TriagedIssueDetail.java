@@ -27,8 +27,11 @@ public record TriagedIssueDetail(
 
     /**
      * One saved classification. With invalid output only {@code error} is set, and the answer fields are {@code null}.
+     *
+     * @param id the {@code triage_result} row, which a review decision points at (P4.2)
      */
     public record Result(
+            long id,
             Category category,
             Boolean regression,
             Double confidence,
