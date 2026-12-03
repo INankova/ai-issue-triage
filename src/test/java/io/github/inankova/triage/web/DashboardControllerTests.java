@@ -23,7 +23,7 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 /** The metrics dashboard: latest eval runs, agreement from reviews, model calls and cost per day (ROADMAP P4.4). */
 @WebMvcTest(DashboardController.class)
-@Import(ViewFormats.class)
+@Import({ViewFormats.class, SecurityConfiguration.class})
 class DashboardControllerTests {
 
     private static final Instant STARTED = Instant.parse("2026-11-30T12:24:02Z");

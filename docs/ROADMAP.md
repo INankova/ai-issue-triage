@@ -12,12 +12,12 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 1. Data ingestion | 7 | 7 | 12–16 h |
 | 2. Ground truth and eval dataset | 6 | 6 | 10–14 h |
 | 3. LLM classification ⭐ | 9 | 9 | 14–18 h |
-| 4. Review UI | 6 | 4 | 10–14 h |
+| 4. Review UI | 6 | 5 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 0 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **43** | **≈ 100–140 h** |
+| **Core total** | **68** | **44** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -376,8 +376,34 @@ Design: [ADR-0006](adr/0006-server-side-ui-thymeleaf-htmx.md)
     - "No reviews yet";
     - two days of calls: 30 Nov with 1,378 calls (15 failed, all from the 1B run) and 1 Dec with 246, all $0.00 because the model is local;
     - no horizontal scrolling.
-- [ ] **P4.5 Security:** Spring Security form login for reviewer actions (credentials from environment variables), CSRF protection, read-only anonymous browsing.
-  *Done when:* tests cover 401, 403 and allowed requests.
+- [x] **P4.5 Security:** Spring Security form login for reviewer actions (credentials from environment variables), CSRF protection, read-only anonymous browsing.
+  *Done 2026-12-03:*
+  - **`SecurityConfiguration` (web module):**
+    - every `GET` is open (read-only browsing) and so is `/error`;
+    - `POST …/accept` and `…/correct` need `ROLE_REVIEWER`;
+    - anything else is denied.
+  - **Form login:** at `/login`, a Thymeleaf page. After signing in, a reviewer lands on `/queue`; signing out goes to `/issues`.
+  - **Credentials:**
+    - one reviewer from `TRIAGE_REVIEWER_USERNAME` (default `reviewer`) and `TRIAGE_REVIEWER_PASSWORD`, bound to `ReviewerProperties`, whose `toString()` hides the password;
+    - the password is hashed with BCrypt at startup (`{bcrypt}…`);
+    - without a password there is no account and no fallback; the app starts read-only with a warning that doesn't contain the secret.
+  - **401 or 403:**
+    - an anonymous htmx request gets 401 with `HX-Redirect: /login`, because htmx would otherwise swap the sign-in page into the panel;
+    - an anonymous form post is redirected to sign in;
+    - a missing CSRF token, or a signed-in user without the role, gets 403.
+  - **CSRF:**
+    - each `th:action` form gets a hidden `_csrf` field from Spring Security, and htmx sends it with the form, so no JavaScript was needed;
+    - signing out is a POST form with the token.
+  - **UI:**
+    - `CurrentUserAdvice` adds `user` and `canReview` to every page;
+    - the header shows "Sign in", or "Signed in as …" with "Sign out";
+    - the review panel shows its forms only to a reviewer and asks everyone else to sign in;
+    - a stored decision is shown to everyone.
+  - **Tests:**
+    - `SecurityTests`: every page readable anonymously; 401 + `HX-Redirect` for anonymous htmx; redirect for an anonymous form post; 403 without the CSRF token; 403 without the role; 200 for a reviewer with the token; real form login with the configured credentials; a wrong password; sign-out.
+    - `SecurityConfigurationTests`: the hashed account, and no account without a password.
+    - The controller tests load the security config; their POSTs carry the token and a mock reviewer.
+  - **Checked against the running app:** anonymous page with "Sign in" and no forms, 403 without the token, 401 + `HX-Redirect` for htmx, and a redirect for a plain form. The signed-in view in a browser was not checked (the test password stays in the git-ignored launch config); `SecurityTests` signs in through the real filter chain.
 - [ ] **P4.6 Corrections → data:** export reviewed items as a new labelled set, and document how it could extend the train pool (never the test set).
   *Done when:* the export works and the rules are documented.
 

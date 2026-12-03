@@ -18,6 +18,12 @@
         <a href="/queue">Review queue</a>
         <a href="/dashboard">Dashboard</a>
     </nav>
+    <!-- `user` comes from CurrentUserAdvice. Signing out is a POST, so it is a form with the CSRF token. -->
+    <a th:if="${user == null}" class="account" href="/login">Sign in</a>
+    <form th:if="${user != null}" class="account" method="post" th:action="@{/logout}">
+        <span class="muted" th:text="'Signed in as ' + ${user}">Signed in as reviewer</span>
+        <button type="submit">Sign out</button>
+    </form>
 </header>
 </body>
 </html>

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 
 import io.github.inankova.triage.review.Decision;
 import io.github.inankova.triage.review.ReviewDecision;
@@ -19,6 +20,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
@@ -28,7 +30,8 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
  * and gets back only the review panel; a plain form post is redirected back to the issue page.
  */
 @WebMvcTest(ReviewController.class)
-@Import(ViewFormats.class)
+@Import({ViewFormats.class, SecurityConfiguration.class})
+@WithMockUser(roles = "REVIEWER") // signed in, so these tests are about the actions; SecurityTests covers who may act
 class ReviewControllerTests {
 
     private static final String REPO = "spring-projects/spring-boot";
@@ -50,6 +53,7 @@ class ReviewControllerTests {
 
         MvcTestResult panel = mvc.post()
                 .uri("/issues/102/results/7/accept")
+                .with(csrf())
                 .header("HX-Request", "true")
                 .exchange();
 
@@ -69,6 +73,7 @@ class ReviewControllerTests {
 
         MvcTestResult panel = mvc.post()
                 .uri("/issues/102/results/7/correct")
+                .with(csrf())
                 .param("category", "DOCUMENTATION")
                 .header("HX-Request", "true")
                 .exchange();
@@ -82,7 +87,7 @@ class ReviewControllerTests {
         // Without JavaScript the form still works: post, then redirect, then the browser loads the page again.
         given(reviews.accept(REPO, 102, 7)).willReturn(new ReviewDecision(1, 7, Decision.ACCEPT, null, DECIDED));
 
-        assertThat(mvc.post().uri("/issues/102/results/7/accept").exchange())
+        assertThat(mvc.post().uri("/issues/102/results/7/accept").with(csrf()).exchange())
                 .hasStatus(HttpStatus.FOUND)
                 .hasRedirectedUrl("/issues/102");
         then(reviews).should().accept(REPO, 102, 7);
@@ -92,6 +97,7 @@ class ReviewControllerTests {
     void refusesACategoryItDoesNotKnow() {
         assertThat(mvc.post()
                         .uri("/issues/102/results/7/correct")
+                        .with(csrf())
                         .param("category", "SPAM")
                         .exchange())
                 .hasStatus(HttpStatus.BAD_REQUEST);
@@ -111,6 +117,7 @@ class ReviewControllerTests {
 
         MvcTestResult answer = mvc.post()
                 .uri("/issues/102/results/7/accept")
+                .with(csrf())
                 .header("HX-Request", "true")
                 .exchange();
 

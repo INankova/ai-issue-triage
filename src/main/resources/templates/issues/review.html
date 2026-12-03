@@ -3,7 +3,8 @@
   The review panel of the issue page (ROADMAP P4.2). The issue page includes it. After an action, ReviewController
   returns only this fragment, and htmx swaps it in place of the old panel (hx-target="this", hx-swap="outerHTML").
   That answer has only `decision`, which is set by then, so the forms (which need `issue` and `categories`) aren't
-  rendered. Each form also has a plain action, so it works without JavaScript.
+  rendered. Each form also has a plain action, so it works without JavaScript. The forms show only to a signed-in
+  reviewer (`canReview`, from CurrentUserAdvice, P4.5); th:action adds the CSRF token to each.
 -->
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <body>
@@ -18,7 +19,11 @@
         <p class="when" th:text="'Decided ' + ${@formats.utc(decision.decidedAt())}">Decided 2026-12-03 09:30 UTC</p>
     </th:block>
 
-    <th:block th:if="${decision == null}" th:with="latest=${issue.latest()}">
+    <p th:if="${decision == null and !canReview}" class="muted">
+        <a href="/login">Sign in</a> as a reviewer to accept or correct this classification.
+    </p>
+
+    <th:block th:if="${decision == null and canReview}" th:with="latest=${issue.latest()}">
         <p class="muted" th:text="${latest.category() != null} ? 'Is the model right?' : 'The model gave no answer. Which category is right?'">
             Is the model right?
         </p>

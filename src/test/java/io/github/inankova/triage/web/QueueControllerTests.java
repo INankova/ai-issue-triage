@@ -21,7 +21,7 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 /** The review queue page: what waits for a reviewer, least certain first, and counts per status (ROADMAP P4.3). */
 @WebMvcTest(QueueController.class)
-@Import(ViewFormats.class)
+@Import({ViewFormats.class, SecurityConfiguration.class})
 class QueueControllerTests {
 
     private static final String REPO = "spring-projects/spring-boot";
