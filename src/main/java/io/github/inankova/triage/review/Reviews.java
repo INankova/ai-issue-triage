@@ -1,0 +1,25 @@
+package io.github.inankova.triage.review;
+
+import io.github.inankova.triage.issues.Category;
+import java.util.Optional;
+
+/** A reviewer accepts or corrects the newest classification of an issue (ROADMAP P4.2). */
+public interface Reviews {
+
+    /**
+     * Accepts the model's category.
+     *
+     * @throws ReviewException if the rules refuse it, for example because the classification isn't the newest
+     */
+    ReviewDecision accept(String repo, int number, long resultId);
+
+    /**
+     * Replaces the model's category with the right one.
+     *
+     * @throws ReviewException if the rules refuse it, for example because {@code category} is the model's own answer
+     */
+    ReviewDecision correct(String repo, int number, long resultId, Category category);
+
+    /** The decision on a classification, or empty while nobody has decided. */
+    Optional<ReviewDecision> decisionFor(long resultId);
+}

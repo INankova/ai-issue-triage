@@ -6,6 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title th:text="${title} + ' · AI Issue Triage'">AI Issue Triage</title>
     <link rel="stylesheet" th:href="@{/css/app.css}">
+    <!-- htmx 2.0.11, served from static/js (ADR-0006); sha256-1v3HXyBOa976mbab8ebUrGm4o2T3eSn0XBNHa0AA9xc= -->
+    <script th:src="@{/js/htmx.min.js}" defer></script>
 </head>
 <body>
 <header th:fragment="header" class="site">

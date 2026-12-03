@@ -12,12 +12,12 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 1. Data ingestion | 7 | 7 | 12–16 h |
 | 2. Ground truth and eval dataset | 6 | 6 | 10–14 h |
 | 3. LLM classification ⭐ | 9 | 9 | 14–18 h |
-| 4. Review UI | 6 | 1 | 10–14 h |
+| 4. Review UI | 6 | 2 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 0 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **40** | **≈ 100–140 h** |
+| **Core total** | **68** | **41** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -317,8 +317,30 @@ Design: [ADR-0006](adr/0006-server-side-ui-thymeleaf-htmx.md)
 
 🏁 **M3: MVP** ✅ reached 2026-12-01. Start applying for jobs now.
 
-- [ ] **P4.2 Review actions:** accept or correct with htmx partial updates, stored in a `review_decision` table.
-  *Done when:* both actions are stored and tested.
+- [x] **P4.2 Review actions:** accept or correct with htmx partial updates, stored in a `review_decision` table.
+  *Done 2026-12-03:*
+  - **`review_decision` (V7):** one row per classification (`UNIQUE triage_result_id`), `ACCEPT` or `CORRECT`. Only a correction has `corrected_category`, and a `CHECK` enforces it. It uses a real foreign key instead of DESIGN's generic `target_type`/`target_id`; DESIGN §7 is updated.
+  - **New `review` module:** `Reviews` (`accept`, `correct`, `decisionFor`) is implemented by `ReviewService`, which reads classifications through `TriageResults`. The rules:
+    - only the newest classification of the issue can be decided;
+    - it is decided once (`INSERT … ON CONFLICT DO NOTHING`, so a double click can't store two decisions);
+    - invalid output can only be corrected;
+    - a correction to the model's own category is refused.
+
+    A refusal is a `ReviewException` with a reason.
+  - **Web:** `ReviewController` serves `POST /issues/{n}/results/{id}/accept` and `…/correct`.
+    - **With `HX-Request`** it returns only the review panel (`issues/review :: panel`), and htmx swaps it in.
+    - **Without htmx** the form posts and is redirected back (post/redirect/get).
+    - **Refusals** get 404, 409 or 400 with a one-line reason.
+    - **Page and assets:** the detail page includes the panel. htmx 2.0.11 is served from `static/js`, checked against its published SHA-256. The issue text has `hx-disable` as a second guard behind escaping.
+    - **CSRF** comes with sign-in in P4.5.
+  - **Tests:**
+    - `ReviewDecisionStoreTests` (Testcontainers): saving both actions, the first decision winning, and both `CHECK` rules.
+    - `ReviewServiceTests` (Mockito): every rule.
+    - `ReviewControllerTests`: htmx fragment, redirect, 400 for an unknown category, and each refusal's status code.
+    - `IssuesControllerTests`: the panel's forms, an invalid output offering only a correction, and a stored decision replacing the forms.
+  - **Checked in the browser at 1366×768:**
+    - correcting #43585 and accepting #43514 swapped the panel without a reload, and the decision was still there after a reload;
+    - a second decision got a 409.
 - [ ] **P4.3 Uncertainty-first queue:** order the queue by lowest confidence and show counts per status.
   *Done when:* the ordering is tested.
 - [ ] **P4.4 Metrics dashboard:** latest eval results, live agreement rate from reviews, cost per day.

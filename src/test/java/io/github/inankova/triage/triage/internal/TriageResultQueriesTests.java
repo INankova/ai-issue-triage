@@ -45,6 +45,11 @@ class TriageResultQueriesTests {
 
     private final TriageResultQueries queries;
 
+    /** The ids of #101's two results: a reviewer decides on a result by its id (P4.2). */
+    private long olderOf101;
+
+    private long newestOf101;
+
     TriageResultQueriesTests(
             @Autowired IssueWriter issueWriter, @Autowired IssueRepository issues, @Autowired JdbcClient jdbc) {
         this.issueWriter = issueWriter;
@@ -70,8 +75,8 @@ class TriageResultQueriesTests {
         store(102, "Wrong default in the docs", List.of("type: documentation"));
         store(103, "How do I set the port?", List.of("for: stackoverflow"));
         store(104, "Not classified yet", List.of("type: bug"));
-        save(101, valid(QUESTION, 0.7), TriageStatus.NEEDS_REVIEW, "2026-12-01T09:00:00Z");
-        save(101, valid(BUG, 0.9), TriageStatus.AUTO_ACCEPTED, "2026-12-01T10:00:00Z");
+        olderOf101 = save(101, valid(QUESTION, 0.7), TriageStatus.NEEDS_REVIEW, "2026-12-01T09:00:00Z");
+        newestOf101 = save(101, valid(BUG, 0.9), TriageStatus.AUTO_ACCEPTED, "2026-12-01T10:00:00Z");
         save(102, valid(BUG, 0.6), TriageStatus.NEEDS_REVIEW, "2026-12-01T10:05:00Z");
         save(103, invalid(), TriageStatus.INVALID_OUTPUT, "2026-12-01T10:10:00Z");
     }
@@ -138,6 +143,7 @@ class TriageResultQueriesTests {
         assertThat(detail.labels()).containsExactly("type: bug");
         assertThat(detail.actual()).isEqualTo(BUG);
         assertThat(detail.results()).extracting(r -> r.category()).containsExactly(BUG, QUESTION);
+        assertThat(detail.results()).extracting(r -> r.id()).containsExactly(newestOf101, olderOf101);
         assertThat(detail.results().getFirst().rationale()).isEqualTo("Rationale for BUG.");
         assertThat(detail.results().getFirst().model()).isEqualTo("llama3.2");
     }
@@ -175,8 +181,8 @@ class TriageResultQueriesTests {
                 Instant.parse("2025-03-02T00:00:00Z")));
     }
 
-    private void save(int number, TriageOutcome outcome, TriageStatus status, String createdAt) {
+    private long save(int number, TriageOutcome outcome, TriageStatus status, String createdAt) {
         long issueId = issues.findByRepoAndNumber(REPO, number).orElseThrow().getId();
-        writer.save(issueId, "hash-" + number, outcome, status, Instant.parse(createdAt));
+        return writer.save(issueId, "hash-" + number, outcome, status, Instant.parse(createdAt));
     }
 }

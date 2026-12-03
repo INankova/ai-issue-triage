@@ -69,8 +69,8 @@ class TriageResultQueries implements TriageResults {
     @Override
     public Optional<TriagedIssueDetail> find(String repo, int number) {
         List<Result> results = jdbc.sql("""
-                        SELECT t.category, t.is_regression, t.confidence, t.rationale, t.status, t.error, t.model,
-                               t.prompt_version, t.attempts, t.created_at
+                        SELECT t.id, t.category, t.is_regression, t.confidence, t.rationale, t.status, t.error,
+                               t.model, t.prompt_version, t.attempts, t.created_at
                         FROM triage_result t
                         JOIN issue i ON i.id = t.issue_id
                         WHERE i.repo = :repo AND i.number = :number
@@ -79,6 +79,7 @@ class TriageResultQueries implements TriageResults {
                 .param("repo", repo)
                 .param("number", number)
                 .query((rs, row) -> new Result(
+                        rs.getLong("id"),
                         category(rs.getString("category")),
                         rs.getObject("is_regression", Boolean.class),
                         rs.getObject("confidence", Double.class),

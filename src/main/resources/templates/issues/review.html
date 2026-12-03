@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<!--
+  The review panel of the issue page (ROADMAP P4.2). The issue page includes it. After an action, ReviewController
+  returns only this fragment, and htmx swaps it in place of the old panel (hx-target="this", hx-swap="outerHTML").
+  That answer has only `decision`, which is set by then, so the forms (which need `issue` and `categories`) aren't
+  rendered. Each form also has a plain action, so it works without JavaScript.
+-->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<section th:fragment="panel" id="review" class="card review" hx-target="this" hx-swap="outerHTML">
+    <h2>Review</h2>
+
+    <th:block th:if="${decision != null}">
+        <p th:if="${decision.decision().name() == 'ACCEPT'}">Accepted the model's answer.</p>
+        <p th:if="${decision.decision().name() == 'CORRECT'}">
+            Corrected to <span class="category" th:text="${decision.correctedCategory()}">DOCUMENTATION</span>.
+        </p>
+        <p class="when" th:text="'Decided ' + ${@formats.utc(decision.decidedAt())}">Decided 2026-12-03 09:30 UTC</p>
+    </th:block>
+
+    <th:block th:if="${decision == null}" th:with="latest=${issue.latest()}">
+        <p class="muted" th:text="${latest.category() != null} ? 'Is the model right?' : 'The model gave no answer. Which category is right?'">
+            Is the model right?
+        </p>
+        <div class="actions">
+            <form th:if="${latest.category() != null}" method="post"
+                  th:action="@{/issues/{n}/results/{id}/accept(n=${issue.number()},id=${latest.id()})}"
+                  th:hx-post="@{/issues/{n}/results/{id}/accept(n=${issue.number()},id=${latest.id()})}">
+                <button type="submit" class="primary">Accept <span th:text="${latest.category()}">BUG</span></button>
+            </form>
+            <form method="post"
+                  th:action="@{/issues/{n}/results/{id}/correct(n=${issue.number()},id=${latest.id()})}"
+                  th:hx-post="@{/issues/{n}/results/{id}/correct(n=${issue.number()},id=${latest.id()})}">
+                <label>Correct to
+                    <select name="category">
+                        <option th:each="category : ${categories}" th:unless="${category == latest.category()}"
+                                th:value="${category}" th:text="${category}">DOCUMENTATION</option>
+                    </select>
+                </label>
+                <button type="submit">Save correction</button>
+            </form>
+        </div>
+    </th:block>
+</section>
+</body>
+</html>

@@ -1,5 +1,7 @@
 package io.github.inankova.triage.web;
 
+import io.github.inankova.triage.issues.Category;
+import io.github.inankova.triage.review.Reviews;
 import io.github.inankova.triage.triage.TriageFilter;
 import io.github.inankova.triage.triage.TriageResults;
 import io.github.inankova.triage.triage.TriagedIssueDetail;
@@ -12,19 +14,22 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * The issues page and the issue detail page (ROADMAP P4.1, ADR-0006): server-rendered Thymeleaf views, read-only for
- * now. Review actions come in P4.2 and sign-in in P4.5.
+ * The issues page and the issue detail page (ROADMAP P4.1, ADR-0006): server-rendered Thymeleaf views. The detail page
+ * includes the review panel, whose actions {@link ReviewController} handles (P4.2). Sign-in comes in P4.5.
  */
 @Controller
 class IssuesController {
 
     /** The project this deployment triages. */
-    private static final String REPO = "spring-projects/spring-boot";
+    static final String REPO = "spring-projects/spring-boot";
 
     private final TriageResults results;
 
-    IssuesController(TriageResults results) {
+    private final Reviews reviews;
+
+    IssuesController(TriageResults results, Reviews reviews) {
         this.results = results;
+        this.reviews = reviews;
     }
 
     @GetMapping("/")
@@ -46,6 +51,9 @@ class IssuesController {
                 .orElseThrow(
                         () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No classification of #" + number));
         model.addAttribute("issue", issue);
+        // The review panel: the decision on the newest classification, or the forms while there is none.
+        model.addAttribute("decision", reviews.decisionFor(issue.latest().id()).orElse(null));
+        model.addAttribute("categories", Category.values());
         return "issues/detail";
     }
 

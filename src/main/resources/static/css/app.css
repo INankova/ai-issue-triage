@@ -81,3 +81,21 @@ pre.body {
     border-radius: 6px;
     font-size: 0.85rem;
 }
+
+/* The review panel (P4.2). */
+.review { margin-top: 1rem; }
+.review .actions { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: center; margin-bottom: 0.75rem; }
+.review form { display: flex; gap: 0.5rem; align-items: center; margin: 0; }
+button, select { font: inherit; color: var(--text); }
+button {
+    padding: 0.25rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    cursor: pointer;
+}
+button:hover { border-color: var(--muted); }
+button.primary { background: #1f883d; border-color: #1f883d; color: #fff; }
+select { padding: 0.2rem 0.3rem; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+/* htmx adds this class to a form while its request runs. */
+form.htmx-request button { opacity: 0.6; cursor: progress; }

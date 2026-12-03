@@ -1,0 +1,175 @@
+package io.github.inankova.triage.review.internal;
+
+import static io.github.inankova.triage.issues.Category.BUG;
+import static io.github.inankova.triage.issues.Category.DOCUMENTATION;
+import static io.github.inankova.triage.issues.Category.QUESTION;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+
+import io.github.inankova.triage.issues.Category;
+import io.github.inankova.triage.review.Decision;
+import io.github.inankova.triage.review.ReviewDecision;
+import io.github.inankova.triage.review.ReviewException;
+import io.github.inankova.triage.review.ReviewException.Reason;
+import io.github.inankova.triage.triage.TriageResults;
+import io.github.inankova.triage.triage.TriageStatus;
+import io.github.inankova.triage.triage.TriagedIssueDetail;
+import io.github.inankova.triage.triage.TriagedIssueDetail.Result;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** The rules for accepting or correcting a classification, with the data stubbed (ROADMAP P4.2). */
+class ReviewServiceTests {
+
+    private static final String REPO = "spring-projects/spring-boot";
+
+    private static final Instant NOW = Instant.parse("2026-12-03T09:30:00Z");
+
+    private final TriageResults results = mock(TriageResults.class);
+
+    private final ReviewDecisionStore store = mock(ReviewDecisionStore.class);
+
+    private final ReviewService reviews = new ReviewService(results, store, Clock.fixed(NOW, ZoneOffset.UTC));
+
+    /**
+     * Two issues:
+     *
+     * <ul>
+     *   <li>#102, classified twice: result 6 said QUESTION, then result 7 said BUG; 7 is the newest;
+     *   <li>#103, whose output stayed invalid (result 9): there is no answer to accept.
+     * </ul>
+     */
+    @BeforeEach
+    void stubTheClassifications() {
+        given(results.find(REPO, 102)).willReturn(Optional.of(issue(102, valid(7, BUG), valid(6, QUESTION))));
+        given(results.find(REPO, 103)).willReturn(Optional.of(issue(103, invalid(9))));
+        given(results.find(REPO, 999)).willReturn(Optional.empty());
+    }
+
+    @Test
+    void acceptsTheNewestClassification() {
+        ReviewDecision accepted = new ReviewDecision(1, 7, Decision.ACCEPT, null, NOW);
+        given(store.save(7, Decision.ACCEPT, null, NOW)).willReturn(Optional.of(accepted));
+
+        assertThat(reviews.accept(REPO, 102, 7)).isEqualTo(accepted);
+    }
+
+    @Test
+    void correctsTheNewestClassificationToAnotherCategory() {
+        ReviewDecision corrected = new ReviewDecision(1, 7, Decision.CORRECT, DOCUMENTATION, NOW);
+        given(store.save(7, Decision.CORRECT, DOCUMENTATION, NOW)).willReturn(Optional.of(corrected));
+
+        assertThat(reviews.correct(REPO, 102, 7, DOCUMENTATION)).isEqualTo(corrected);
+    }
+
+    @Test
+    void correctsAnInvalidOutputToo() {
+        // With no answer to accept, a correction is the only way to give the issue a category.
+        ReviewDecision corrected = new ReviewDecision(1, 9, Decision.CORRECT, QUESTION, NOW);
+        given(store.save(9, Decision.CORRECT, QUESTION, NOW)).willReturn(Optional.of(corrected));
+
+        assertThat(reviews.correct(REPO, 103, 9, QUESTION)).isEqualTo(corrected);
+    }
+
+    @Test
+    void refusesAnOlderClassification() {
+        // A reviewer decides on what the page shows, which is the newest classification.
+        assertThat(refusal(() -> reviews.accept(REPO, 102, 6))).isEqualTo(Reason.NOT_THE_NEWEST);
+        verifyNoInteractions(store);
+    }
+
+    @Test
+    void refusesAClassificationOfAnotherIssue() {
+        assertThat(refusal(() -> reviews.accept(REPO, 102, 9))).isEqualTo(Reason.NO_SUCH_RESULT);
+        verifyNoInteractions(store);
+    }
+
+    @Test
+    void refusesAnIssueThatWasNeverClassified() {
+        assertThat(refusal(() -> reviews.correct(REPO, 999, 1, BUG))).isEqualTo(Reason.NO_SUCH_RESULT);
+        verifyNoInteractions(store);
+    }
+
+    @Test
+    void refusesToAcceptWhenTheModelGaveNoAnswer() {
+        assertThat(refusal(() -> reviews.accept(REPO, 103, 9))).isEqualTo(Reason.NO_ANSWER_TO_ACCEPT);
+        verifyNoInteractions(store);
+    }
+
+    @Test
+    void refusesACorrectionToTheCategoryTheModelAlreadyGave() {
+        // That is an acceptance; storing it as a correction would count as a disagreement (P4.4).
+        assertThat(refusal(() -> reviews.correct(REPO, 102, 7, BUG))).isEqualTo(Reason.SAME_CATEGORY);
+        verifyNoInteractions(store);
+    }
+
+    @Test
+    void refusesASecondDecision() {
+        given(store.save(7, Decision.ACCEPT, null, NOW)).willReturn(Optional.empty()); // one is stored already
+
+        assertThat(refusal(() -> reviews.accept(REPO, 102, 7))).isEqualTo(Reason.ALREADY_DECIDED);
+    }
+
+    @Test
+    void findsTheDecisionOnAClassification() {
+        ReviewDecision accepted = new ReviewDecision(1, 7, Decision.ACCEPT, null, NOW);
+        given(store.find(7)).willReturn(Optional.of(accepted));
+
+        assertThat(reviews.decisionFor(7)).contains(accepted);
+        assertThat(reviews.decisionFor(6)).isEmpty();
+    }
+
+    private static Reason refusal(ThrowingCallable call) {
+        return catchThrowableOfType(ReviewException.class, call).reason();
+    }
+
+    private static TriagedIssueDetail issue(int number, Result... newestFirst) {
+        return new TriagedIssueDetail(
+                number,
+                "Title of #" + number,
+                "Body of #" + number,
+                "https://github.com/spring-projects/spring-boot/issues/" + number,
+                List.of(),
+                null,
+                List.of(newestFirst));
+    }
+
+    private static Result valid(long id, Category category) {
+        return new Result(
+                id,
+                category,
+                false,
+                0.6,
+                "Rationale for " + category + ".",
+                TriageStatus.NEEDS_REVIEW,
+                null,
+                "llama3.2",
+                "v1",
+                1,
+                NOW);
+    }
+
+    private static Result invalid(long id) {
+        return new Result(
+                id,
+                null,
+                null,
+                null,
+                null,
+                TriageStatus.INVALID_OUTPUT,
+                "the answer contains no JSON object",
+                "llama3.2",
+                "v1",
+                2,
+                NOW);
+    }
+}
