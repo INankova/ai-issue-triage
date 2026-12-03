@@ -12,12 +12,12 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 1. Data ingestion | 7 | 7 | 12–16 h |
 | 2. Ground truth and eval dataset | 6 | 6 | 10–14 h |
 | 3. LLM classification ⭐ | 9 | 9 | 14–18 h |
-| 4. Review UI | 6 | 3 | 10–14 h |
+| 4. Review UI | 6 | 4 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 0 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **42** | **≈ 100–140 h** |
+| **Core total** | **68** | **43** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -355,8 +355,27 @@ Design: [ADR-0006](adr/0006-server-side-ui-thymeleaf-htmx.md)
     - 48 waiting, 2 reviewed (#43585 and #43514 are gone from the queue), confidence never decreasing down the list;
     - `/issues` unchanged with the shared table.
   - **Finding:** `llama3.2`'s confidence takes only three values here (27 × 0.80, 20 × 0.90, 1 × 1.00), so the tie-break decides most of the order (DESIGN §8.5).
-- [ ] **P4.4 Metrics dashboard:** latest eval results, live agreement rate from reviews, cost per day.
-  *Done when:* the dashboard renders from real data.
+- [x] **P4.4 Metrics dashboard:** latest eval results, live agreement rate from reviews, cost per day.
+  *Done 2026-12-03:*
+  - **Eval results:**
+    - New `eval_run` table (V8) with each run's headline numbers. `EvalCommand` saves a row after every run. `EvalRuns.latest()` gives the newest run per dataset, classifier and model, test split first, best macro-F1 first. DESIGN §7 and EVALUATION §7 are updated.
+    - The `eval-import` profile (`EvalImportCommand`) imports the existing `eval-output/*/report.json` files. `ReportJson` reads them as a JSON tree, because older reports lack fields added later. A missing count reads as 0 and a missing model as empty.
+    - It imported all 17 earlier runs, so the test-split numbers (LLM 0.502, B1 0.302, B0 0.057) are on the dashboard without running the 40-minute eval again. Reports from before P3.7 don't record the model, and the page says so.
+  - **Agreement from reviews:** `Reviews.agreement()` counts accepted and corrected decisions. `ReviewAgreement.rate()` is `null` before the first review, so the page says "No reviews yet" rather than showing 0%. The two test decisions from P4.2 were deleted from the local database, so the count starts from real reviews.
+  - **Cost per day:** `LlmUsage.perDay(days)` sums up every `llm_call` per UTC day (calls, failed, tokens, cost), newest first. Days without calls are left out.
+  - **Web:** `DashboardController` serves `/dashboard` with three sections. The header links to it.
+  - **Tests:**
+    - `EvalRunStoreTests` (Testcontainers): every field, a second save ignored, newest per key, test split first.
+    - `ReportJsonTests`: round trip through `ReportFiles` for a model run and a baseline, plus an older report with missing fields.
+    - `EvalImportCommandTests`: only new runs are counted, and folders without a report are skipped.
+    - `LlmUsageReaderTests`: per-day sums with a fixed clock, including the UTC day boundary.
+    - `ReviewDecisionStoreTests`, `ReviewAgreementTests` and `ReviewServiceTests`: the agreement counts and rate.
+    - `DashboardControllerTests`: all three sections, and the empty states.
+  - **Checked in the browser at 1366×768 with real data:**
+    - 13 eval rows;
+    - "No reviews yet";
+    - two days of calls: 30 Nov with 1,378 calls (15 failed, all from the 1B run) and 1 Dec with 246, all $0.00 because the model is local;
+    - no horizontal scrolling.
 - [ ] **P4.5 Security:** Spring Security form login for reviewer actions (credentials from environment variables), CSRF protection, read-only anonymous browsing.
   *Done when:* tests cover 401, 403 and allowed requests.
 - [ ] **P4.6 Corrections → data:** export reviewed items as a new labelled set, and document how it could extend the train pool (never the test set).

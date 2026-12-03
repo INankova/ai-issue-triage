@@ -1,9 +1,13 @@
 package io.github.inankova.triage.llm.internal;
 
+import io.github.inankova.triage.llm.DailyUsage;
 import io.github.inankova.triage.llm.LlmUsage;
 import io.github.inankova.triage.llm.LlmUsageSummary;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
@@ -16,8 +20,40 @@ class LlmUsageReader implements LlmUsage {
 
     private final JdbcClient jdbc;
 
-    LlmUsageReader(JdbcClient jdbc) {
+    private final Clock clock;
+
+    LlmUsageReader(JdbcClient jdbc, Clock clock) {
         this.jdbc = jdbc;
+        this.clock = clock;
+    }
+
+    @Override
+    public List<DailyUsage> perDay(int days) {
+        LocalDate today = LocalDate.now(clock.withZone(ZoneOffset.UTC));
+        Instant from = today.minusDays(days - 1L).atStartOfDay(ZoneOffset.UTC).toInstant();
+        // "AT TIME ZONE 'UTC'" turns the timestamp into UTC wall-clock time, so a call belongs to its UTC day whatever
+        // the database's own time zone is.
+        return jdbc.sql("""
+                        SELECT (created_at AT TIME ZONE 'UTC')::date          AS day,
+                               count(*)                                      AS calls,
+                               count(*) FILTER (WHERE status = 'ERROR')      AS failed,
+                               sum(input_tokens)                             AS input_tokens,
+                               sum(output_tokens)                            AS output_tokens,
+                               sum(cost_usd)                                 AS cost_usd
+                        FROM llm_call
+                        WHERE created_at >= :from
+                        GROUP BY day
+                        ORDER BY day DESC
+                        """)
+                .param("from", from.atOffset(ZoneOffset.UTC))
+                .query((rs, row) -> new DailyUsage(
+                        rs.getObject("day", LocalDate.class),
+                        rs.getLong("calls"),
+                        rs.getLong("failed"),
+                        rs.getLong("input_tokens"),
+                        rs.getLong("output_tokens"),
+                        rs.getBigDecimal("cost_usd")))
+                .list();
     }
 
     @Override

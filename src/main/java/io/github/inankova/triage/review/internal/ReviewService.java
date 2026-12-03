@@ -2,6 +2,7 @@ package io.github.inankova.triage.review.internal;
 
 import io.github.inankova.triage.issues.Category;
 import io.github.inankova.triage.review.Decision;
+import io.github.inankova.triage.review.ReviewAgreement;
 import io.github.inankova.triage.review.ReviewDecision;
 import io.github.inankova.triage.review.ReviewException;
 import io.github.inankova.triage.review.ReviewException.Reason;
@@ -91,6 +92,11 @@ class ReviewService implements Reviews {
                 .filter(issue -> issue.status() == TriageStatus.AUTO_ACCEPTED)
                 .count();
         return new ReviewQueue(waiting, newest.size() - undecided.size(), autoAccepted);
+    }
+
+    @Override
+    public ReviewAgreement agreement() {
+        return store.agreement();
     }
 
     /** The issue's newest classification, if that is the one with {@code resultId}. */

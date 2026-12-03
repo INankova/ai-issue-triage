@@ -2,6 +2,7 @@ package io.github.inankova.triage.review.internal;
 
 import io.github.inankova.triage.issues.Category;
 import io.github.inankova.triage.review.Decision;
+import io.github.inankova.triage.review.ReviewAgreement;
 import io.github.inankova.triage.review.ReviewDecision;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -69,6 +70,17 @@ class ReviewDecisionStore {
                         .param("triageResultIds", triageResultIds)
                         .query(Long.class)
                         .list());
+    }
+
+    /** How many decisions accepted and how many corrected the model's category (P4.4). */
+    ReviewAgreement agreement() {
+        return jdbc.sql("""
+                        SELECT count(*) FILTER (WHERE decision = 'ACCEPT')  AS accepted,
+                               count(*) FILTER (WHERE decision = 'CORRECT') AS corrected
+                        FROM review_decision
+                        """)
+                .query((rs, row) -> new ReviewAgreement(rs.getLong("accepted"), rs.getLong("corrected")))
+                .single();
     }
 
     private static ReviewDecision decision(ResultSet rs) throws SQLException {
