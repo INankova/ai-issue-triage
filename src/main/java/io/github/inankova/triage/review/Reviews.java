@@ -25,4 +25,7 @@ public interface Reviews {
 
     /** What waits for a reviewer, least certain first, with counts per status (P4.3). */
     ReviewQueue queue(String repo);
+
+    /** How often reviewers accepted the model's category (P4.4). */
+    ReviewAgreement agreement();
 }

@@ -8,6 +8,7 @@ import io.github.inankova.triage.evaluation.DatasetSample;
 import io.github.inankova.triage.evaluation.EvalCase;
 import io.github.inankova.triage.evaluation.EvalOutcome;
 import io.github.inankova.triage.evaluation.EvalReport;
+import io.github.inankova.triage.evaluation.EvalRun;
 import io.github.inankova.triage.evaluation.EvalRunner;
 import io.github.inankova.triage.evaluation.IssueText;
 import io.github.inankova.triage.evaluation.LlmClassifier;
@@ -50,7 +51,8 @@ import org.springframework.stereotype.Component;
  *
  * <p>It reads the dataset's issue numbers and expected labels from {@code src/test/resources/eval}, the issue text from
  * the database, runs the classifier and writes {@code report.json} and {@code summary.md} to a new folder under
- * {@code eval-output/} (git-ignored). For the language model it also sums up the logged calls of the run.
+ * {@code eval-output/} (git-ignored). For the language model it also sums up the logged calls of the run. The headline
+ * numbers also go to {@code eval_run}, for the metrics dashboard (P4.4).
  */
 @Component
 @Profile("eval")
@@ -77,12 +79,15 @@ class EvalCommand implements ApplicationRunner {
 
     private final LlmUsage llmUsage;
 
+    private final EvalRunStore runs;
+
     private final Clock clock;
 
-    EvalCommand(IssueRepository issues, TriageClassifier triage, LlmUsage llmUsage, Clock clock) {
+    EvalCommand(IssueRepository issues, TriageClassifier triage, LlmUsage llmUsage, EvalRunStore runs, Clock clock) {
         this.issues = issues;
         this.triage = triage;
         this.llmUsage = llmUsage;
+        this.runs = runs;
         this.clock = clock;
     }
 
@@ -107,6 +112,7 @@ class EvalCommand implements ApplicationRunner {
         Path folder =
                 OUTPUT.resolve(FOLDER_TIME.format(startedAt) + "-" + classifier.name() + "-" + arguments.dataset());
         ReportFiles.write(report, folder);
+        runs.save(EvalRun.of(report));
 
         log.info(
                 "Macro-F1 {}, accuracy {}, coverage at 95% precision {}, invalid output {} / {}; report in {}",

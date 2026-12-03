@@ -4,18 +4,25 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
 import io.github.inankova.triage.TestcontainersConfiguration;
+import io.github.inankova.triage.llm.DailyUsage;
 import io.github.inankova.triage.llm.LlmUsageSummary;
 import io.github.inankova.triage.llm.internal.LlmCallLog.LlmCall;
 import io.github.inankova.triage.llm.internal.LlmCallLog.Status;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-/** Summing up the logged calls of one purpose and time window, for eval reports (EVALUATION §3.3, P3.6). */
+/**
+ * Summing up the logged calls: for one purpose and time window, for eval reports (EVALUATION §3.3, P3.6), and per day,
+ * for the dashboard (P4.4).
+ */
 @DataJpaTest
 @Import(TestcontainersConfiguration.class)
 class LlmUsageReaderTests {
@@ -28,9 +35,49 @@ class LlmUsageReaderTests {
 
     private final LlmUsageReader usage;
 
+    /** "Now" for the per-day sums: Thursday 3 December 2026, 15:00 UTC. */
+    private static final Instant NOW = Instant.parse("2026-12-03T15:00:00Z");
+
     LlmUsageReaderTests(@Autowired JdbcClient jdbc) {
         this.callLog = new LlmCallLog(jdbc);
-        this.usage = new LlmUsageReader(jdbc);
+        this.usage = new LlmUsageReader(jdbc, Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    @Test
+    void sumsUpEachOfTheLastDaysNewestDayFirst() {
+        // The last 3 days are 1, 2 and 3 December (UTC). Every purpose counts: the dashboard shows all spending.
+        saveAt("2026-11-30T23:59:59Z", "triage", Status.OK, "1"); // the day before: left out
+        saveAt("2026-12-01T00:00:00Z", "triage", Status.OK, "0.001");
+        saveAt("2026-12-01T10:00:00Z", "triage", Status.ERROR, "0");
+        saveAt("2026-12-01T23:30:00Z", "smoke", Status.OK, "0.002"); // still 1 December in UTC
+        saveAt("2026-12-03T09:00:00Z", "triage", Status.OK, "0.004");
+        // Nothing on 2 December: a day without calls isn't listed.
+
+        // Costs keep cost_usd's eight decimals, so equals() compares them exactly.
+        assertThat(usage.perDay(3))
+                .containsExactly(
+                        new DailyUsage(LocalDate.parse("2026-12-03"), 1, 0, 100, 10, new BigDecimal("0.00400000")),
+                        new DailyUsage(LocalDate.parse("2026-12-01"), 3, 1, 300, 30, new BigDecimal("0.00300000")));
+    }
+
+    @Test
+    void listsNoDaysWhenThereWereNoCalls() {
+        assertThat(usage.perDay(14)).isEmpty();
+    }
+
+    private void saveAt(String instant, String purpose, Status status, String cost) {
+        callLog.save(new LlmCall(
+                purpose,
+                "ollama",
+                "llama3.2",
+                "v1",
+                100,
+                10,
+                new BigDecimal(cost),
+                1000,
+                status,
+                status == Status.OK ? null : "timeout",
+                Instant.parse(instant)));
     }
 
     @Test

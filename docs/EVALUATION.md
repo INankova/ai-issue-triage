@@ -193,6 +193,15 @@ Flag metrics (regression) and bootstrap intervals (§6) are still to come.
 
 Each run writes `report.json` and `summary.md` to `eval-output/<timestamp>-<classifier>-<dataset>/` (git-ignored). Summaries worth keeping are copied to `docs/eval-results/` and added to the experiment log below. The README headline table comes from the log.
 
+**Built in P4.4:**
+- **Each run is also stored in the `eval_run` table.** It holds the headline numbers: macro-F1, accuracy, coverage at 95%, invalid answers, failed calls, cost and the model. The metrics dashboard (`/dashboard`) shows the newest run of each classifier and model per dataset, test split first.
+- **Runs from before P4.4 are imported** with the `eval-import` profile. It reads every `eval-output/*/report.json` and skips runs that are already stored, so it is safe to run again.
+- **The model column is empty for some runs.** Reports from before P3.7 don't record the model; the experiment log below says which one was used.
+
+```powershell
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval-import"
+```
+
 **In CI:**
 - `./mvnw verify` tests the eval *code* (metrics math, dataset loading) with a fake classifier.
 - `eval.yml` (P8.5) runs a small local model with Ollama on a ~20-issue subset when triggered manually, posts the summary, and fails if macro-F1 drops by more than 3 points from the last recorded run. It switches to a hosted model once S9 is done.

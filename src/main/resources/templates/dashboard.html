@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/page :: head('Dashboard')}"></head>
+<body>
+<header th:replace="~{fragments/page :: header}"></header>
+<main>
+    <h1>Dashboard</h1>
+    <p class="intro">How good the model is, measured on frozen datasets and by reviewers, and what its calls cost.</p>
+
+    <section>
+        <h2>Latest eval runs</h2>
+        <p class="muted">
+            The newest run of each classifier and model on each dataset. The test split comes first: it is the number
+            that counts. Only runs on the same dataset can be compared.
+        </p>
+        <p th:if="${runs.empty}" class="empty">No eval runs stored yet.</p>
+        <table th:unless="${runs.empty}">
+            <thead>
+            <tr>
+                <th>Dataset</th>
+                <th>Classifier</th>
+                <th>Model</th>
+                <th class="number">Issues</th>
+                <th class="number">Macro-F1</th>
+                <th class="number">Accuracy</th>
+                <th class="number">Coverage at 95%</th>
+                <th class="number">Invalid</th>
+                <th class="number">Failed calls</th>
+                <th class="number">Cost</th>
+                <th>Run</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="run : ${runs}">
+                <td th:text="${run.dataset()}">classification-v1-test</td>
+                <td th:text="${run.classifier()}">LLM-v1</td>
+                <td th:text="${run.model()} ?: '–'">llama3.2</td>
+                <td class="number" th:text="${run.issues()}">300</td>
+                <td class="number" th:text="${#numbers.formatDecimal(run.macroF1(), 1, 3, 'POINT')}">0.502</td>
+                <td class="number" th:text="${#numbers.formatDecimal(run.accuracy() * 100, 1, 1, 'POINT')} + '%'">56.3%</td>
+                <td class="number" th:text="${#numbers.formatDecimal(run.coverageAt95() * 100, 1, 1, 'POINT')} + '%'">0.0%</td>
+                <td class="number" th:text="${run.invalid()}">0</td>
+                <td class="number" th:text="${run.failedCalls()}">0</td>
+                <td class="number"
+                    th:text="${run.costUsd() != null} ? '$' + ${#numbers.formatDecimal(run.costUsd(), 1, 2, 'POINT')} : '–'">
+                    $0.00
+                </td>
+                <td class="when" th:text="${@formats.utc(run.startedAt())}">2026-11-30 12:24 UTC</td>
+            </tr>
+            </tbody>
+        </table>
+        <p class="muted" th:unless="${runs.empty}">
+            A dash under Model means a baseline, which calls no model, or a run from before reports recorded the model
+            (P3.7); the experiment log in docs/EVALUATION.md says which model those used.
+        </p>
+    </section>
+
+    <section>
+        <h2>Agreement from reviews</h2>
+        <p th:if="${agreement.reviewed() == 0}" class="empty">
+            No reviews yet. Accept or correct issues from the <a href="/queue">review queue</a> to measure it.
+        </p>
+        <div th:unless="${agreement.reviewed() == 0}" class="counts">
+            <div class="count">
+                <strong th:text="${#numbers.formatDecimal(agreement.rate() * 100, 1, 0, 'POINT')} + '%'">75%</strong>
+                reviewers agreed with the model
+            </div>
+            <div class="count">
+                <strong th:text="${agreement.accepted()} + ' of ' + ${agreement.reviewed()}">3 of 4</strong>
+                decisions kept its category
+            </div>
+        </div>
+    </section>
+
+    <section>
+        <h2>Model calls and cost per day</h2>
+        <p class="muted" th:text="'Every logged call of the last ' + ${period} + ' days (UTC), retries and failures included. A local model costs $0.'">
+            Every logged call of the last 14 days (UTC).
+        </p>
+        <p th:if="${days.empty}" class="empty" th:text="'No model calls in the last ' + ${period} + ' days.'">
+            No model calls in the last 14 days.
+        </p>
+        <table th:unless="${days.empty}">
+            <thead>
+            <tr>
+                <th>Day</th>
+                <th class="number">Calls</th>
+                <th class="number">Failed</th>
+                <th class="number">Input tokens</th>
+                <th class="number">Output tokens</th>
+                <th class="number">Cost</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="day : ${days}">
+                <td th:text="${day.day()}">2026-12-01</td>
+                <td class="number" th:text="${#numbers.formatInteger(day.calls(), 1, 'COMMA')}">245</td>
+                <td class="number" th:text="${day.failed()}">0</td>
+                <td class="number" th:text="${#numbers.formatInteger(day.inputTokens(), 1, 'COMMA')}">167,193</td>
+                <td class="number" th:text="${#numbers.formatInteger(day.outputTokens(), 1, 'COMMA')}">13,133</td>
+                <td class="number" th:text="'$' + ${#numbers.formatDecimal(day.costUsd(), 1, 2, 'POINT')}">$0.00</td>
+            </tr>
+            </tbody>
+        </table>
+    </section>
+</main>
+</body>
+</html>

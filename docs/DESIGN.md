@@ -165,7 +165,7 @@ All schema changes go through Flyway migrations (`src/main/resources/db/migratio
 | `reply_draft` | `id`, `issue_id`, `llm_call_id`, `body_markdown`, `citations jsonb`, `status`, `created_at` | `status`: `DRAFT`, `APPROVED` or `REJECTED` |
 | `review_decision` | `id`, `triage_result_id` (unique), `decision`, `corrected_category`, `created_at` | `decision`: `ACCEPT` or `CORRECT`; only a correction has `corrected_category`. One decision per classification, on the newest one (P4.2). A real foreign key instead of the planned `target_type`/`target_id` pair, so the database checks the reference; duplicate and reply reviews get their own column when they come. `reviewer` comes with sign-in (P4.5) |
 | `job` | `id`, `type`, `payload jsonb`, `status`, `attempts`, `max_attempts`, `run_after`, `locked_by`, `locked_at`, `last_error`, `idempotency_key` (unique), `created_at`, `updated_at` | See §11 |
-| `eval_run` | `id`, `dataset_version`, `classifier`, `model`, `prompt_version`, `metrics jsonb`, `cost_usd`, `started_at`, `notes` | Optional; reports are also written to files |
+| `eval_run` | `id`, `dataset`, `classifier`, `model`, `issues`, `macro_f1`, `accuracy`, `coverage_at_95`, `invalid`, `failed_calls`, `cost_usd`, `started_at` | The headline numbers of each eval run, for the dashboard (P4.4). The full report stays in `report.json`. Unique per dataset, classifier and start, so importing earlier reports twice stores them once. The prompt version is part of the classifier name (`LLM-v1`). `model` is NULL for baselines and for reports from before P3.7 |
 
 ```mermaid
 erDiagram

@@ -1,0 +1,5 @@
+# The "eval-import" profile stores the runs already in eval-output/ in eval_run (ROADMAP P4.4, EvalImportCommand).
+spring:
+  main:
+    # No web server: the app imports, then exits.
+    web-application-type: none

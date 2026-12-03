@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 import io.github.inankova.triage.issues.Category;
 import io.github.inankova.triage.review.Decision;
+import io.github.inankova.triage.review.ReviewAgreement;
 import io.github.inankova.triage.review.ReviewDecision;
 import io.github.inankova.triage.review.ReviewException;
 import io.github.inankova.triage.review.ReviewException.Reason;
@@ -156,6 +157,13 @@ class ReviewServiceTests {
         assertThat(queue.waiting()).isEmpty();
         assertThat(queue.reviewed()).isZero();
         assertThat(queue.autoAccepted()).isZero();
+    }
+
+    @Test
+    void countsHowOftenReviewersAgreedWithTheModel() {
+        given(store.agreement()).willReturn(new ReviewAgreement(3, 1));
+
+        assertThat(reviews.agreement()).isEqualTo(new ReviewAgreement(3, 1));
     }
 
     @Test
