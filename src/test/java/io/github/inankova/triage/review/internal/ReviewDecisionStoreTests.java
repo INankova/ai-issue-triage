@@ -126,6 +126,19 @@ class ReviewDecisionStoreTests {
     }
 
     @Test
+    void tellsWhichOfTheGivenClassificationsWereDecided() {
+        store.save(resultId, Decision.ACCEPT, null, DECIDED);
+
+        assertThat(store.decided(List.of(resultId, resultId + 1000))).containsExactly(resultId);
+    }
+
+    @Test
+    void findsNoDecisionsAmongNoClassifications() {
+        // "IN ()" isn't valid SQL, so an empty list must not reach the database.
+        assertThat(store.decided(List.of())).isEmpty();
+    }
+
+    @Test
     void theDatabaseRefusesACorrectionWithoutACategory() {
         assertThatThrownBy(() -> store.save(resultId, Decision.CORRECT, null, DECIDED))
                 .isInstanceOf(DataIntegrityViolationException.class);

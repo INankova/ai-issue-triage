@@ -4,7 +4,7 @@
 <body>
 <header th:replace="~{fragments/page :: header}"></header>
 <main th:with="latest=${issue.latest()}">
-    <p><a href="/issues">← All issues</a></p>
+    <p><a href="/issues">← All issues</a> · <a href="/queue">Review queue</a></p>
     <h1><span class="muted" th:text="'#' + ${issue.number()}">#102</span> <span th:text="${issue.title()}">Title</span></h1>
     <p><a th:href="${issue.htmlUrl()}" th:text="${issue.htmlUrl()}" rel="noopener">GitHub link</a></p>
 

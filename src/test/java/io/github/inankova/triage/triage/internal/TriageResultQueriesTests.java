@@ -112,6 +112,7 @@ class TriageResultQueriesTests {
         TriagedIssue first = all.get(2);
         assertThat(first.title()).isEqualTo("Startup fails after upgrade");
         assertThat(first.predicted()).isEqualTo(BUG); // the second result, not the first
+        assertThat(first.resultId()).isEqualTo(newestOf101);
         assertThat(first.actual()).isEqualTo(BUG);
         assertThat(first.confidence()).isEqualTo(0.9);
         assertThat(first.status()).isEqualTo(TriageStatus.AUTO_ACCEPTED);

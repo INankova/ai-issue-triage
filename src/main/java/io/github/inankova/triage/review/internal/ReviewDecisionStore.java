@@ -8,7 +8,9 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
@@ -54,6 +56,19 @@ class ReviewDecisionStore {
                 .param("triageResultId", triageResultId)
                 .query((rs, row) -> decision(rs))
                 .optional();
+    }
+
+    /** Which of these classifications have a decision (P4.3). */
+    Set<Long> decided(Collection<Long> triageResultIds) {
+        if (triageResultIds.isEmpty()) {
+            return Set.of(); // "IN ()" isn't valid SQL
+        }
+        // JdbcClient expands a collection parameter into "IN (?, ?, …)", one placeholder per id.
+        return Set.copyOf(
+                jdbc.sql("SELECT triage_result_id FROM review_decision WHERE triage_result_id IN (:triageResultIds)")
+                        .param("triageResultIds", triageResultIds)
+                        .query(Long.class)
+                        .list());
     }
 
     private static ReviewDecision decision(ResultSet rs) throws SQLException {

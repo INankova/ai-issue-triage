@@ -35,11 +35,11 @@ class IssuesControllerTests {
 
     private static final Instant CLASSIFIED = Instant.parse("2026-12-01T10:05:00Z");
 
-    private static final TriagedIssue AGREES =
-            new TriagedIssue(101, "Startup fails after upgrade", BUG, BUG, 0.9, TriageStatus.NEEDS_REVIEW, CLASSIFIED);
+    private static final TriagedIssue AGREES = new TriagedIssue(
+            101, "Startup fails after upgrade", BUG, BUG, 0.9, TriageStatus.NEEDS_REVIEW, CLASSIFIED, 6);
 
     private static final TriagedIssue DISAGREES = new TriagedIssue(
-            102, "Wrong default in the docs", BUG, DOCUMENTATION, 0.6, TriageStatus.NEEDS_REVIEW, CLASSIFIED);
+            102, "Wrong default in the docs", BUG, DOCUMENTATION, 0.6, TriageStatus.NEEDS_REVIEW, CLASSIFIED, 7);
 
     private final MockMvcTester mvc;
 
@@ -67,7 +67,8 @@ class IssuesControllerTests {
                 .contains("DOCUMENTATION")
                 .contains("2026-12-01 10:05 UTC")
                 .contains("href=\"/issues/102\"")
-                .contains("class=\"disagrees\""); // the disagreement is marked
+                .contains("class=\"disagrees\"") // the disagreement is marked
+                .contains("href=\"/queue\""); // the header links to the review queue
     }
 
     @Test

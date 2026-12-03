@@ -40,7 +40,7 @@ class TriageResultQueries implements TriageResults {
         // DISTINCT ON keeps one row per issue: with the ORDER BY, the newest result.
         List<TriagedIssue> newest = jdbc.sql("""
                         SELECT DISTINCT ON (t.issue_id)
-                               i.number, i.title, i.labels, t.category, t.confidence, t.status, t.created_at
+                               i.number, i.title, i.labels, t.id, t.category, t.confidence, t.status, t.created_at
                         FROM triage_result t
                         JOIN issue i ON i.id = t.issue_id
                         WHERE i.repo = :repo
@@ -54,7 +54,8 @@ class TriageResultQueries implements TriageResults {
                         actualCategory(rs.getArray("labels")),
                         rs.getObject("confidence", Double.class),
                         TriageStatus.valueOf(rs.getString("status")),
-                        classifiedAt(rs)))
+                        classifiedAt(rs),
+                        rs.getLong("id")))
                 .list();
         return newest.stream()
                 .filter(issue -> switch (filter) {

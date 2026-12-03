@@ -3,7 +3,7 @@ package io.github.inankova.triage.review;
 import io.github.inankova.triage.issues.Category;
 import java.util.Optional;
 
-/** A reviewer accepts or corrects the newest classification of an issue (ROADMAP P4.2). */
+/** A reviewer works through a queue and accepts or corrects the newest classification of an issue (P4.2, P4.3). */
 public interface Reviews {
 
     /**
@@ -22,4 +22,7 @@ public interface Reviews {
 
     /** The decision on a classification, or empty while nobody has decided. */
     Optional<ReviewDecision> decisionFor(long resultId);
+
+    /** What waits for a reviewer, least certain first, with counts per status (P4.3). */
+    ReviewQueue queue(String repo);
 }

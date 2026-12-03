@@ -14,8 +14,11 @@ import io.github.inankova.triage.review.Decision;
 import io.github.inankova.triage.review.ReviewDecision;
 import io.github.inankova.triage.review.ReviewException;
 import io.github.inankova.triage.review.ReviewException.Reason;
+import io.github.inankova.triage.review.ReviewQueue;
+import io.github.inankova.triage.triage.TriageFilter;
 import io.github.inankova.triage.triage.TriageResults;
 import io.github.inankova.triage.triage.TriageStatus;
+import io.github.inankova.triage.triage.TriagedIssue;
 import io.github.inankova.triage.triage.TriagedIssueDetail;
 import io.github.inankova.triage.triage.TriagedIssueDetail.Result;
 import java.time.Clock;
@@ -23,11 +26,12 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** The rules for accepting or correcting a classification, with the data stubbed (ROADMAP P4.2). */
+/** The rules for accepting or correcting a classification, and the review queue, with the data stubbed (P4.2, P4.3). */
 class ReviewServiceTests {
 
     private static final String REPO = "spring-projects/spring-boot";
@@ -120,6 +124,41 @@ class ReviewServiceTests {
     }
 
     @Test
+    void queuesWhatWaitsForAReviewerLeastCertainFirst() {
+        // The newest classification of each issue, as the issues page lists them (highest number first).
+        given(results.list(REPO, TriageFilter.ALL))
+                .willReturn(List.of(
+                        row(116, 26, 0.97, TriageStatus.AUTO_ACCEPTED), // reviewed anyway
+                        row(115, 25, 0.3, TriageStatus.NEEDS_REVIEW), // reviewed
+                        row(114, 24, 0.4, TriageStatus.NEEDS_REVIEW),
+                        row(113, 23, null, TriageStatus.INVALID_OUTPUT),
+                        row(112, 22, 0.4, TriageStatus.NEEDS_REVIEW),
+                        row(111, 21, 0.8, TriageStatus.NEEDS_REVIEW),
+                        row(110, 20, 0.95, TriageStatus.AUTO_ACCEPTED)));
+        given(store.decided(List.of(26L, 25L, 24L, 23L, 22L, 21L, 20L))).willReturn(Set.of(26L, 25L));
+
+        ReviewQueue queue = reviews.queue(REPO);
+
+        // No answer at all is the least certain; at equal confidence the newer issue comes first.
+        assertThat(queue.waiting()).extracting(TriagedIssue::number).containsExactly(113, 114, 112, 111);
+        assertThat(queue.needsReview()).isEqualTo(3);
+        assertThat(queue.invalidOutput()).isEqualTo(1);
+        assertThat(queue.reviewed()).isEqualTo(2);
+        assertThat(queue.autoAccepted()).isEqualTo(1); // #110; #116 counts as reviewed
+    }
+
+    @Test
+    void queuesNothingWhenNothingIsClassified() {
+        given(results.list(REPO, TriageFilter.ALL)).willReturn(List.of());
+
+        ReviewQueue queue = reviews.queue(REPO);
+
+        assertThat(queue.waiting()).isEmpty();
+        assertThat(queue.reviewed()).isZero();
+        assertThat(queue.autoAccepted()).isZero();
+    }
+
+    @Test
     void findsTheDecisionOnAClassification() {
         ReviewDecision accepted = new ReviewDecision(1, 7, Decision.ACCEPT, null, NOW);
         given(store.find(7)).willReturn(Optional.of(accepted));
@@ -130,6 +169,12 @@ class ReviewServiceTests {
 
     private static Reason refusal(ThrowingCallable call) {
         return catchThrowableOfType(ReviewException.class, call).reason();
+    }
+
+    /** A row of the issues page; the categories don't matter to the queue. */
+    private static TriagedIssue row(int number, long resultId, Double confidence, TriageStatus status) {
+        Category predicted = status == TriageStatus.INVALID_OUTPUT ? null : BUG;
+        return new TriagedIssue(number, "Title of #" + number, predicted, BUG, confidence, status, NOW, resultId);
     }
 
     private static TriagedIssueDetail issue(int number, Result... newestFirst) {
