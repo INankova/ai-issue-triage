@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -70,6 +71,15 @@ class ReviewDecisionStore {
                         .param("triageResultIds", triageResultIds)
                         .query(Long.class)
                         .list());
+    }
+
+    /** Every decision, in the order they were made (P4.6). */
+    List<ReviewDecision> findAll() {
+        return jdbc.sql("""
+                        SELECT id, triage_result_id, decision, corrected_category, created_at
+                        FROM review_decision
+                        ORDER BY id
+                        """).query((rs, row) -> decision(rs)).list();
     }
 
     /** How many decisions accepted and how many corrected the model's category (P4.4). */

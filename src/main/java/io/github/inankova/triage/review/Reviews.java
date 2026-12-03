@@ -1,6 +1,7 @@
 package io.github.inankova.triage.review;
 
 import io.github.inankova.triage.issues.Category;
+import java.util.List;
 import java.util.Optional;
 
 /** A reviewer works through a queue and accepts or corrects the newest classification of an issue (P4.2, P4.3). */
@@ -28,4 +29,7 @@ public interface Reviews {
 
     /** How often reviewers accepted the model's category (P4.4). */
     ReviewAgreement agreement();
+
+    /** One label per reviewed issue, from the newest decision on it, by issue number (P4.6). */
+    List<ReviewedLabel> reviewedLabels();
 }

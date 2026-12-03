@@ -94,6 +94,28 @@ Extraction rules, applied to issues labelled `status: duplicate` or closed with 
 
 About 30 `QUESTION` and `needsInfo` issues with a written rubric (§3.4), used in P7.4.
 
+### 2.6 Reviewed labels (feedback data)
+
+Every review decision (P4.2) gives an issue a category: the model's when the reviewer accepts it, the reviewer's when they correct it. The `review-export` command (P4.6) writes these as a new labelled set:
+
+```powershell
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=review-export"
+```
+
+It writes `eval-output/<time>-reviewed-labels/reviewed.csv` (`number,category,decision,predicted`) and a `README.md` with the counts. It keeps one label per issue, from the newest decision. Like the dataset files, it holds issue numbers and labels only, never issue text.
+
+**Rules for using it.** Reviewed labels may extend a **train pool**, for few-shot examples and the kNN or keyword baselines. They never touch a dev or test split:
+
+1. **Never in dev or test.** The export holds out every issue that is in the dev or test split of any frozen dataset version, and says how many. Training on such an issue would leak its label into the number that split reports. This rule is enforced in code, not left to the reader.
+2. **Never into a frozen version.** `v1` stays as it is, so its numbers stay comparable (§6). Reviewed labels join the train pool of a **new** version, built by the `datasets` command, with its own dev and test windows. Results on the new version are compared only with each other.
+3. **Time order still holds.** In that new version, a reviewed issue joins train only if it was created before the version's dev window starts (§2.2). A newer one waits for a later version.
+4. **The maintainers' label wins.** When an issue has both a maintainers' label and a reviewed label, the train pool uses the maintainers' label, because that is the ground truth the evals measure against. Conflicts are counted and looked at, since they point at label noise on one side or the other.
+5. **Report both.** An eval on the new version is run with and without the reviewed labels in the train pool, so the effect of the feedback is measured instead of assumed.
+
+**Known bias.** Reviewers work from the queue, least certain first (P4.3), so reviewed issues over-represent hard cases. That suits few-shot examples, which should cover the hard cases. It would mislead as an estimate of accuracy, which is one more reason they never become test data.
+
+**First export (P4.6):** the local database holds no reviews yet, so the set is empty. The 50 classified demo issues come from v1's dev-50 subset, so reviews of them would all be held out under rule 1.
+
 ## 3. Metrics
 
 ### 3.1 Classification

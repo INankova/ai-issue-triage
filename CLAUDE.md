@@ -46,5 +46,6 @@ Fill these in as they become available.
 | Smoke-test the local model (real Ollama call, $0; Ollama must be running) | `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local,smoke"` |
 | Classify one stored issue and save the result (real Ollama call, $0) | `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local,classify" "-Dspring-boot.run.arguments=--number=39034"` |
 | Eval a baseline (`b0` or `b1`; dataset `classification-v1-dev` or `-test`; report in `eval-output/`) | `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-dev --eval.classifier=b1"`, more in [docs/EVALUATION.md](docs/EVALUATION.md) §7 |
+| Export reviewed labels as feedback data (dev and test issues held out; report in `eval-output/`) | `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=review-export"` |
 | Import earlier eval runs into `eval_run` for the dashboard (safe to repeat) | `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval-import"` |
 | Eval the local model on the dev-50 subset (real Ollama calls, $0, ~5 min; the test split takes ~40 min) | `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval,local" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-dev-50 --eval.classifier=llm --triage.classification.prompt-version=v1"` |

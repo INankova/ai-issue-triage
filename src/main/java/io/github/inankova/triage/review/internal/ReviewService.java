@@ -7,7 +7,9 @@ import io.github.inankova.triage.review.ReviewDecision;
 import io.github.inankova.triage.review.ReviewException;
 import io.github.inankova.triage.review.ReviewException.Reason;
 import io.github.inankova.triage.review.ReviewQueue;
+import io.github.inankova.triage.review.ReviewedLabel;
 import io.github.inankova.triage.review.Reviews;
+import io.github.inankova.triage.triage.ClassificationRef;
 import io.github.inankova.triage.triage.TriageFilter;
 import io.github.inankova.triage.triage.TriageResults;
 import io.github.inankova.triage.triage.TriageStatus;
@@ -17,9 +19,13 @@ import io.github.inankova.triage.triage.TriagedIssueDetail.Result;
 import java.time.Clock;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 
 /**
@@ -97,6 +103,36 @@ class ReviewService implements Reviews {
     @Override
     public ReviewAgreement agreement() {
         return store.agreement();
+    }
+
+    @Override
+    public List<ReviewedLabel> reviewedLabels() {
+        List<ReviewDecision> decisions = store.findAll();
+        Map<Long, ClassificationRef> classifications =
+                results
+                        .classifications(decisions.stream()
+                                .map(ReviewDecision::triageResultId)
+                                .toList())
+                        .stream()
+                        .collect(Collectors.toMap(ClassificationRef::resultId, Function.identity()));
+        // An issue classified again can have a decision on each classification; the newest one is its label.
+        Map<Integer, ReviewedLabel> newestPerIssue = new TreeMap<>(); // sorted by issue number
+        for (ReviewDecision decision : decisions) {
+            ClassificationRef classification = classifications.get(decision.triageResultId());
+            Category label =
+                    decision.decision() == Decision.ACCEPT ? classification.category() : decision.correctedCategory();
+            ReviewedLabel reviewed = new ReviewedLabel(
+                    classification.number(),
+                    label,
+                    decision.decision(),
+                    classification.category(),
+                    decision.decidedAt());
+            newestPerIssue.merge(
+                    reviewed.number(),
+                    reviewed,
+                    (kept, other) -> other.decidedAt().isAfter(kept.decidedAt()) ? other : kept);
+        }
+        return List.copyOf(newestPerIssue.values());
     }
 
     /** The issue's newest classification, if that is the one with {@code resultId}. */

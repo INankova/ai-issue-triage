@@ -11,6 +11,7 @@ import io.github.inankova.triage.issues.IssueRepository;
 import io.github.inankova.triage.issues.IssueSnapshot;
 import io.github.inankova.triage.issues.IssueState;
 import io.github.inankova.triage.issues.IssueWriter;
+import io.github.inankova.triage.triage.ClassificationRef;
 import io.github.inankova.triage.triage.TriageFilter;
 import io.github.inankova.triage.triage.TriageOutcome;
 import io.github.inankova.triage.triage.TriageOutcome.InvalidOutput;
@@ -155,6 +156,15 @@ class TriageResultQueriesTests {
 
         assertThat(detail.results().getFirst().category()).isNull();
         assertThat(detail.results().getFirst().error()).isEqualTo("the answer contains no JSON object");
+    }
+
+    @Test
+    void findsClassificationsByIdWithTheirIssueNumber() {
+        // A review decision points at a classification by id; the export needs the issue number and the answer (P4.6).
+        assertThat(queries.classifications(List.of(olderOf101, newestOf101, 999_999L)))
+                .containsExactlyInAnyOrder(
+                        new ClassificationRef(olderOf101, 101, QUESTION), new ClassificationRef(newestOf101, 101, BUG));
+        assertThat(queries.classifications(List.of())).isEmpty();
     }
 
     @Test
