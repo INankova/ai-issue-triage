@@ -263,6 +263,8 @@ A model's self-reported confidence is a weak signal, because LLMs tend to be ove
 
 **P3.6 result:** with `llama3.2` and the final prompt, no threshold reaches 95% precision on the dev split. The best one, 1.0, keeps only 83%. So the threshold stays unset and every result goes to review. The step is repeated for each new model (P3.7).
 
+**Review queue (P4.3):** the `review` module lists what still waits for a human, meaning undecided `NEEDS_REVIEW` and `INVALID_OUTPUT` results, lowest confidence first. Invalid output has no confidence and comes before everything; equal confidence puts the newer issue first. With `llama3.2` the order says little so far. Its confidence takes only three values on the dev-50 issues (27 at 0.80, 20 at 0.90, 1 at 1.00), so the tie-break decides most of the order.
+
 **Structured output (P3.6):** the request carries the JSON Schema of the answer (`TriageOutputSchema`). The gateway passes it on through Spring AI's provider-neutral `StructuredOutputChatOptions`, and Ollama then only produces JSON of that shape. On dev-50 this took invalid first answers from 30% to 0%, without a prompt change. It is on by default (`triage.classification.structured-output`); the parser still checks every answer.
 
 ## 9. Duplicate detection

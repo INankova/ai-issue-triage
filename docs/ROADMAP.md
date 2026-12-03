@@ -12,12 +12,12 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 1. Data ingestion | 7 | 7 | 12–16 h |
 | 2. Ground truth and eval dataset | 6 | 6 | 10–14 h |
 | 3. LLM classification ⭐ | 9 | 9 | 14–18 h |
-| 4. Review UI | 6 | 2 | 10–14 h |
+| 4. Review UI | 6 | 3 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 0 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **41** | **≈ 100–140 h** |
+| **Core total** | **68** | **42** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -341,8 +341,20 @@ Design: [ADR-0006](adr/0006-server-side-ui-thymeleaf-htmx.md)
   - **Checked in the browser at 1366×768:**
     - correcting #43585 and accepting #43514 swapped the panel without a reload, and the decision was still there after a reload;
     - a second decision got a 409.
-- [ ] **P4.3 Uncertainty-first queue:** order the queue by lowest confidence and show counts per status.
-  *Done when:* the ordering is tested.
+- [x] **P4.3 Uncertainty-first queue:** order the queue by lowest confidence and show counts per status.
+  *Done 2026-12-03:*
+  - **The queue is in the `review` module (DESIGN §6.2).** `Reviews.queue(repo)` reads the newest classifications through `TriageResults` and drops the ones with a decision. It finds those with `ReviewDecisionStore.decided(ids)`, which does a single `IN (…)` query. `TriagedIssue` now carries its `resultId` for this. The triage module still knows nothing about reviews, so the modules have no cycle.
+  - **Order:** lowest confidence first. Invalid output, with no confidence, comes before everything; at equal confidence the newer issue comes first.
+  - **Counts:** `ReviewQueue` splits every classified issue once, by its newest classification: needs review, invalid output, reviewed (any status with a decision), auto-accepted.
+  - **Web:** `QueueController` serves `/queue`: four count tiles and the table, now a fragment (`issues/table`) shared with `/issues`. The header links to both pages.
+  - **Tests:**
+    - `ReviewServiceTests`: the order (no answer first, ties by number, decided issues left out, a reviewed auto-accepted issue counted as reviewed), and an empty queue.
+    - `ReviewDecisionStoreTests`: `decided`, including an empty list, which must not reach the database.
+    - `QueueControllerTests`: the rows keep the queue's order and the counts render.
+  - **Checked in the browser at 1366×768:**
+    - 48 waiting, 2 reviewed (#43585 and #43514 are gone from the queue), confidence never decreasing down the list;
+    - `/issues` unchanged with the shared table.
+  - **Finding:** `llama3.2`'s confidence takes only three values here (27 × 0.80, 20 × 0.90, 1 × 1.00), so the tie-break decides most of the order (DESIGN §8.5).
 - [ ] **P4.4 Metrics dashboard:** latest eval results, live agreement rate from reviews, cost per day.
   *Done when:* the dashboard renders from real data.
 - [ ] **P4.5 Security:** Spring Security form login for reviewer actions (credentials from environment variables), CSRF protection, read-only anonymous browsing.

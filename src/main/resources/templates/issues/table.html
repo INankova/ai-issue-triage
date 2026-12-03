@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<!-- The table of issues that the issues page and the review queue share. Rows where the model and the maintainers
+     disagree are marked. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<table th:fragment="table(issues)">
+    <thead>
+    <tr>
+        <th class="number">#</th>
+        <th>Title</th>
+        <th>Predicted</th>
+        <th>Maintainers</th>
+        <th class="number">Confidence</th>
+        <th>Status</th>
+        <th>Classified</th>
+    </tr>
+    </thead>
+    <tbody>
+    <tr th:each="issue : ${issues}" th:class="${issue.disagrees()} ? 'disagrees'">
+        <td class="number"><a th:href="@{/issues/{n}(n=${issue.number()})}" th:text="${issue.number()}">101</a></td>
+        <td><a th:href="@{/issues/{n}(n=${issue.number()})}" th:text="${issue.title()}">Startup fails</a></td>
+        <td><span class="category" th:text="${issue.predicted()} ?: 'no answer'">BUG</span></td>
+        <td><span class="category" th:text="${issue.actual()} ?: '–'">BUG</span></td>
+        <td class="number"
+            th:text="${issue.confidence() != null} ? ${#numbers.formatDecimal(issue.confidence(), 1, 2, 'POINT')} : '–'">
+            0.90
+        </td>
+        <td><span class="status" th:classappend="${#strings.toLowerCase(issue.status())}"
+                  th:text="${issue.status()}">NEEDS_REVIEW</span></td>
+        <td class="when" th:text="${@formats.utc(issue.classifiedAt())}">2026-12-01 10:05 UTC</td>
+    </tr>
+    </tbody>
+</table>
+</body>
+</html>

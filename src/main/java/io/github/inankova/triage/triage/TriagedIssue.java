@@ -10,6 +10,7 @@ import java.time.Instant;
  * @param actual the category the maintainers' labels give (DESIGN §8.1), or {@code null} when no label maps to one
  * @param confidence the model's confidence, or {@code null} with invalid output
  * @param classifiedAt when the newest classification was saved
+ * @param resultId the newest classification's {@code triage_result} row, which a review decision points at (P4.3)
  */
 public record TriagedIssue(
         int number,
@@ -18,7 +19,8 @@ public record TriagedIssue(
         Category actual,
         Double confidence,
         TriageStatus status,
-        Instant classifiedAt) {
+        Instant classifiedAt,
+        long resultId) {
 
     /** Whether the model and the maintainers chose different categories; false when either side has none. */
     public boolean disagrees() {

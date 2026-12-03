@@ -5,21 +5,37 @@ import io.github.inankova.triage.review.Decision;
 import io.github.inankova.triage.review.ReviewDecision;
 import io.github.inankova.triage.review.ReviewException;
 import io.github.inankova.triage.review.ReviewException.Reason;
+import io.github.inankova.triage.review.ReviewQueue;
 import io.github.inankova.triage.review.Reviews;
+import io.github.inankova.triage.triage.TriageFilter;
 import io.github.inankova.triage.triage.TriageResults;
+import io.github.inankova.triage.triage.TriageStatus;
+import io.github.inankova.triage.triage.TriagedIssue;
 import io.github.inankova.triage.triage.TriagedIssueDetail;
 import io.github.inankova.triage.triage.TriagedIssueDetail.Result;
 import java.time.Clock;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 
 /**
- * The rules of a review (ROADMAP P4.2). A reviewer decides on the newest classification of an issue, the one the page
- * shows, and decides once. Classifications are read through the triage module's public API.
+ * The rules of a review (ROADMAP P4.2) and the review queue (P4.3). A reviewer decides on the newest classification
+ * of an issue, the one the page shows, and decides once. Classifications are read through the triage module's public
+ * API, so this module never queries {@code triage_result} itself.
  */
 @Service
 class ReviewService implements Reviews {
+
+    /**
+     * The review queue's order (P4.3): lowest confidence first, and invalid output, which has no confidence, before
+     * everything. At equal confidence, the newer issue (higher number) first.
+     */
+    private static final Comparator<TriagedIssue> LEAST_CERTAIN_FIRST = Comparator.comparing(
+                    TriagedIssue::confidence, Comparator.nullsFirst(Comparator.<Double>naturalOrder()))
+            .thenComparing(TriagedIssue::number, Comparator.reverseOrder());
 
     private final TriageResults results;
 
@@ -57,6 +73,24 @@ class ReviewService implements Reviews {
     @Override
     public Optional<ReviewDecision> decisionFor(long resultId) {
         return store.find(resultId);
+    }
+
+    @Override
+    public ReviewQueue queue(String repo) {
+        List<TriagedIssue> newest = results.list(repo, TriageFilter.ALL);
+        Set<Long> decided =
+                store.decided(newest.stream().map(TriagedIssue::resultId).toList());
+        List<TriagedIssue> undecided = newest.stream()
+                .filter(issue -> !decided.contains(issue.resultId()))
+                .toList();
+        List<TriagedIssue> waiting = undecided.stream()
+                .filter(TriagedIssue::needsReview)
+                .sorted(LEAST_CERTAIN_FIRST)
+                .toList();
+        int autoAccepted = (int) undecided.stream()
+                .filter(issue -> issue.status() == TriageStatus.AUTO_ACCEPTED)
+                .count();
+        return new ReviewQueue(waiting, newest.size() - undecided.size(), autoAccepted);
     }
 
     /** The issue's newest classification, if that is the one with {@code resultId}. */
