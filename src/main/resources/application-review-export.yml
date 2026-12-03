@@ -1,0 +1,5 @@
+# The "review-export" profile writes the reviewed labels as a labelled set (ROADMAP P4.6, ReviewExportCommand).
+spring:
+  main:
+    # No web server: the app exports, then exits.
+    web-application-type: none

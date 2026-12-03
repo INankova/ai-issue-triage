@@ -3,6 +3,7 @@ package io.github.inankova.triage.web;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -21,8 +22,12 @@ import org.springframework.security.web.authentication.LoginUrlAuthenticationEnt
  * Who may do what (ROADMAP P4.5, DESIGN §13). Anyone may read every page. Accepting or correcting a classification
  * needs a signed-in reviewer and the CSRF token, which Spring Security checks on every POST. Thymeleaf adds the token
  * to each form that uses {@code th:action}, and htmx sends it along with the form's fields.
+ *
+ * <p>Only in a web application: the command profiles, such as {@code eval}, run without a web server, where the
+ * {@link HttpSecurity} this needs doesn't exist (P4.6 found that it stopped them from starting).
  */
 @Configuration(proxyBeanMethods = false)
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @EnableConfigurationProperties(ReviewerProperties.class)
 class SecurityConfiguration {
 

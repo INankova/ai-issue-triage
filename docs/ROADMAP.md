@@ -12,12 +12,12 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 1. Data ingestion | 7 | 7 | 12–16 h |
 | 2. Ground truth and eval dataset | 6 | 6 | 10–14 h |
 | 3. LLM classification ⭐ | 9 | 9 | 14–18 h |
-| 4. Review UI | 6 | 5 | 10–14 h |
+| 4. Review UI | 6 | 6 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 0 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **44** | **≈ 100–140 h** |
+| **Core total** | **68** | **45** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -404,8 +404,30 @@ Design: [ADR-0006](adr/0006-server-side-ui-thymeleaf-htmx.md)
     - `SecurityConfigurationTests`: the hashed account, and no account without a password.
     - The controller tests load the security config; their POSTs carry the token and a mock reviewer.
   - **Checked against the running app:** anonymous page with "Sign in" and no forms, 403 without the token, 401 + `HX-Redirect` for htmx, and a redirect for a plain form. The signed-in view in a browser was not checked (the test password stays in the git-ignored launch config); `SecurityTests` signs in through the real filter chain.
-- [ ] **P4.6 Corrections → data:** export reviewed items as a new labelled set, and document how it could extend the train pool (never the test set).
-  *Done when:* the export works and the rules are documented.
+- [x] **P4.6 Corrections → data:** export reviewed items as a new labelled set, and document how it could extend the train pool (never the test set).
+  *Done 2026-12-03:*
+  - **`Reviews.reviewedLabels()`** gives one label per reviewed issue, from the newest decision: the model's category when accepted, the correction otherwise.
+    - Issue numbers come from the new `TriageResults.classifications(ids)`, so the review module still doesn't query `triage_result` itself.
+    - `ReviewDecisionStore.findAll()` lists the decisions.
+  - **`review-export` profile (`ReviewExportCommand`):** writes `eval-output/<time>-reviewed-labels/reviewed.csv` (`number,category,decision,predicted`) and a `README.md` with the counts. It holds issue numbers and labels only.
+    - It **holds out every issue in the dev or test split of any dataset version** under `src/test/resources/eval/`, and says how many. "Never the test set" is enforced in code.
+  - **Rules in EVALUATION §2.6:**
+    - reviewed labels may extend a train pool (few-shot examples, kNN or keyword baselines), never dev or test;
+    - they go only into a new dataset version, never a frozen one;
+    - an issue joins train only if created before that version's dev window;
+    - the maintainers' label wins in a conflict;
+    - evals are run with and without the reviewed labels;
+    - the queue order biases reviews toward hard cases.
+  - **Tests:**
+    - `ReviewExportCommandTests`: dev and test issues of two dataset versions held out, the CSV and README, an empty set.
+    - `ReviewServiceTests`: newest decision per issue, accepted vs corrected label, a model with no answer, no reviews.
+    - `ReviewDecisionStoreTests`: `findAll`.
+    - `TriageResultQueriesTests`: `classifications` by id, including an empty list.
+  - **Ran against the local database:** an empty set, since there are no reviews yet. The 50 demo issues are from v1's dev-50 subset, so reviews of them would all be held out.
+  - **Found and fixed a P4.5 regression:**
+    - `SecurityConfiguration` needs `HttpSecurity`, which exists only in a web application, so every command profile (`eval`, `import`, `classify`, `datasets`, `smoke`, `eval-import`) failed to start;
+    - it now has `@ConditionalOnWebApplication`;
+    - `CommandStartupTests` starts the app without a web server, failed before the fix and passes after it.
 
 ## Phase 5: Embeddings and duplicates (14–18 h)
 

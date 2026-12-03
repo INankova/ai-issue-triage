@@ -3,6 +3,7 @@ package io.github.inankova.triage.triage.internal;
 import io.github.inankova.triage.issues.Category;
 import io.github.inankova.triage.issues.GroundTruth;
 import io.github.inankova.triage.issues.LabelMapping;
+import io.github.inankova.triage.triage.ClassificationRef;
 import io.github.inankova.triage.triage.TriageFilter;
 import io.github.inankova.triage.triage.TriageResults;
 import io.github.inankova.triage.triage.TriageStatus;
@@ -16,6 +17,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -101,6 +103,23 @@ class TriageResultQueries implements TriageResults {
                 .param("number", number)
                 .query((rs, row) -> detail(rs, results))
                 .optional();
+    }
+
+    @Override
+    public List<ClassificationRef> classifications(Collection<Long> resultIds) {
+        if (resultIds.isEmpty()) {
+            return List.of(); // "IN ()" isn't valid SQL
+        }
+        return jdbc.sql("""
+                        SELECT t.id, i.number, t.category
+                        FROM triage_result t
+                        JOIN issue i ON i.id = t.issue_id
+                        WHERE t.id IN (:resultIds)
+                        """)
+                .param("resultIds", resultIds)
+                .query((rs, row) -> new ClassificationRef(
+                        rs.getLong("id"), rs.getInt("number"), category(rs.getString("category"))))
+                .list();
     }
 
     private static TriagedIssueDetail detail(ResultSet rs, List<Result> results) throws SQLException {

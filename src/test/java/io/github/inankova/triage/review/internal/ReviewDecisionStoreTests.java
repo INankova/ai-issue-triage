@@ -145,6 +145,17 @@ class ReviewDecisionStoreTests {
     }
 
     @Test
+    void findsEveryDecisionInTheOrderTheyWereMade() {
+        long second = anotherClassification();
+        ReviewDecision first =
+                store.save(resultId, Decision.ACCEPT, null, DECIDED).orElseThrow();
+        ReviewDecision then = store.save(second, Decision.CORRECT, DOCUMENTATION, DECIDED.plusSeconds(60))
+                .orElseThrow();
+
+        assertThat(store.findAll()).containsExactly(first, then);
+    }
+
+    @Test
     void countsAcceptedAndCorrectedDecisions() {
         assertThat(store.agreement()).isEqualTo(new ReviewAgreement(0, 0));
 

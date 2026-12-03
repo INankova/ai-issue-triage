@@ -4,7 +4,13 @@
 
 A Spring Boot service that triages GitHub issues for a large open-source project. It classifies issues, finds likely duplicates and drafts replies, and it routes every suggestion through a human review queue. Its accuracy is **measured** against labels the project's maintainers applied.
 
-> 🚧 **Status: MVP reached.** Phases 0–3 are done (foundations, data ingestion, eval datasets and baselines, LLM classification), and an issues page shows each prediction next to the maintainers' label, where a reviewer can accept or correct it. A review queue lists what still needs a human, least certain first, and a dashboard shows the eval results, the agreement from reviews and the model calls per day. The rest of the review workflow (Phase 4) is in progress. Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
+> 🚧 **Status: MVP reached, review UI done.** Phases 0–4 are done: foundations, data ingestion, eval datasets and baselines, LLM classification, and the review UI.
+> - An issues page shows each prediction next to the maintainers' label, and a signed-in reviewer can accept or correct it.
+> - A review queue lists what still needs a human, least certain first.
+> - A dashboard shows the eval results, the agreement from reviews and the model calls per day.
+> - Reviewed labels can be exported as feedback data, never mixed into a test set.
+>
+> Embeddings and duplicate detection (Phase 5) are next. Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## What it does
 

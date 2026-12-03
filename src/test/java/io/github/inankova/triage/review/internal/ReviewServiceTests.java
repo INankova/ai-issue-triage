@@ -16,6 +16,8 @@ import io.github.inankova.triage.review.ReviewDecision;
 import io.github.inankova.triage.review.ReviewException;
 import io.github.inankova.triage.review.ReviewException.Reason;
 import io.github.inankova.triage.review.ReviewQueue;
+import io.github.inankova.triage.review.ReviewedLabel;
+import io.github.inankova.triage.triage.ClassificationRef;
 import io.github.inankova.triage.triage.TriageFilter;
 import io.github.inankova.triage.triage.TriageResults;
 import io.github.inankova.triage.triage.TriageStatus;
@@ -157,6 +159,36 @@ class ReviewServiceTests {
         assertThat(queue.waiting()).isEmpty();
         assertThat(queue.reviewed()).isZero();
         assertThat(queue.autoAccepted()).isZero();
+    }
+
+    @Test
+    void givesOneReviewedLabelPerIssueFromTheNewestDecision() {
+        // #102 was decided twice (result 6, then result 7 after it was classified again); #103 had no valid answer.
+        Instant earlier = NOW.minusSeconds(3600);
+        given(store.findAll())
+                .willReturn(List.of(
+                        new ReviewDecision(1, 6, Decision.CORRECT, BUG, earlier),
+                        new ReviewDecision(2, 9, Decision.CORRECT, QUESTION, earlier),
+                        new ReviewDecision(3, 7, Decision.ACCEPT, null, NOW)));
+        given(results.classifications(List.of(6L, 9L, 7L)))
+                .willReturn(List.of(
+                        new ClassificationRef(6, 102, QUESTION),
+                        new ClassificationRef(9, 103, null),
+                        new ClassificationRef(7, 102, BUG)));
+
+        assertThat(reviews.reviewedLabels())
+                .containsExactly(
+                        // accepted: the label is the model's category
+                        new ReviewedLabel(102, BUG, Decision.ACCEPT, BUG, NOW),
+                        // corrected: the label is the reviewer's category; the model gave none
+                        new ReviewedLabel(103, QUESTION, Decision.CORRECT, null, earlier));
+    }
+
+    @Test
+    void givesNoReviewedLabelsBeforeTheFirstReview() {
+        given(store.findAll()).willReturn(List.of());
+
+        assertThat(reviews.reviewedLabels()).isEmpty();
     }
 
     @Test
