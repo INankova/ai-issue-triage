@@ -14,10 +14,10 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 3. LLM classification ⭐ | 9 | 9 | 14–18 h |
 | 4. Review UI | 6 | 6 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 6 | 14–18 h |
-| 6. Jobs, webhooks, resilience | 6 | 1 | 12–16 h |
+| 6. Jobs, webhooks, resilience | 6 | 2 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **52** | **≈ 100–140 h** |
+| **Core total** | **68** | **53** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -567,7 +567,7 @@ Design: [DESIGN §11](DESIGN.md#11-background-processing), [ADR-0005](adr/0005-p
     - claims as many jobs of each type as its `Semaphore` has free slots and runs each on a virtual thread;
     - `close()` waits for the running jobs.
   - **Wiring:** `JobConfiguration` polls every second with `@Scheduled`, only in the web application and while `triage.jobs.enabled` is on. It is off in tests and never runs in the command profiles.
-  - **`JobHandler`** (`type`, `concurrency`, `handle`) is the public API. The real handlers come with P6.3; backoff, getting back the jobs of a dead worker, and the admin page with P6.2.
+  - **`JobHandler`** (`type`, `concurrency`, `handle`) is the public API. The real handlers come with P6.3; backoff, getting back the jobs of a dead worker, and the admin page came with P6.2.
   - **Tests:**
     - **`JobDispatcherTests`, the concurrency test:** 4 dispatchers, standing for 4 app instances, against the same PostgreSQL. **200 jobs, each run exactly once**, and the work was shared between the dispatchers.
       - With `FOR UPDATE SKIP LOCKED` removed, the test fails: some jobs ran twice.
@@ -575,8 +575,30 @@ Design: [DESIGN §11](DESIGN.md#11-background-processing), [ADR-0005](adr/0005-p
     - `JobStoreTests`: one key queued once, only due jobs of one type, the limit with the longest due first, done, and failed → `PENDING` → `DEAD`.
     - `JobSchedulingTests`: the running app picks up a queued job by itself.
     - `CommandStartupTests`: no workers without a web server.
-- [ ] **P6.2 Retries and dead jobs:** exponential backoff, the `DEAD` status, and an admin page.
+- [x] **P6.2 Retries and dead jobs:** exponential backoff, the `DEAD` status, and an admin page.
   *Done when:* tests cover retry and dead-lettering.
+  *Done 2026-12-04:*
+  - **`Backoff`:** 30 s × 2^(try − 1), at most an hour, with jitter between half and all of the wait.
+  - **`JobDispatcher`:**
+    - a failed try waits for its backoff (`retry`), and the last one makes the job `DEAD` (`markDead`);
+    - every minute it takes back the jobs that have been `RUNNING` for over 10 minutes, whose worker has most likely stopped (`releaseStale`).
+  - **The try count is the claim's token:** `complete`, `retry` and `markDead` change the row only while `attempts` matches, so a late worker can't overwrite a newer claim. For the same reason **Run again** raises `max_attempts` by 5 instead of setting `attempts` back to 0.
+  - **Admin page `/admin/jobs`** (`JobAdmin`, `JobsAdminController`):
+    - counts per type and status, and the failed jobs with their last error, next try and a **Run again** button for the dead ones;
+    - `/admin/**` is for reviewers only, reading included, and the **Jobs** link shows only to them.
+  - **Checked in the browser** with 6 demo jobs, deleted afterwards:
+    - the running app took back a job left `RUNNING` for 15 minutes by itself;
+    - Run again requeued the dead job, and its message showed once;
+    - an anonymous visitor was sent to the sign-in page.
+    - It also showed that keys and errors squeezed to one letter per line in a narrow window; minimum widths fixed it.
+  - **Tests:**
+    - `BackoffTests`: doubling, jitter range, the hour cap, no overflow.
+    - **`JobDispatcherTests`, retry and dead-lettering with a hand-moved clock:**
+      - a job that fails twice waits 15 s, then 30 s, and is done on its third try;
+      - a job that fails its last try is `DEAD`, and nobody runs it again;
+      - a job `RUNNING` for 11 minutes is taken back, but not one at 9 minutes.
+    - `JobStoreTests`: retry waits for `run_after`, `DEAD` is never claimed, stale jobs taken back, a late worker ignored, requeue with more tries.
+    - `JobAdminServiceTests`, `JobsAdminControllerTests` (escaped errors, button only for dead jobs, flash message), `SecurityTests` (admin pages for reviewers only, CSRF).
 - [ ] **P6.3 Pipeline wiring:** upsert → EMBED → CLASSIFY + DUPLICATE_CHECK → DRAFT_REPLY, with idempotency keys.
   *Done when:* an end-to-end integration test with stubs passes.
 - [ ] **P6.4 Webhook endpoint:** HMAC SHA-256 verification with a constant-time comparison, deduplication by delivery ID, and a `202` response after enqueueing. Try it with smee.io against your own sandbox repo.

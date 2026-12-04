@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/page :: head('Jobs')}"></head>
+<body>
+<header th:replace="~{fragments/page :: header}"></header>
+<main>
+    <h1>Background jobs</h1>
+    <p class="intro">
+        The job queue by type and status. A failed job is tried again after a wait that doubles with each try; after
+        its last try it is dead, and stays here until someone runs it again.
+    </p>
+
+    <!-- The flash message after "Run again"; it shows once. -->
+    <p th:if="${message}" class="message" th:text="${message}">Job 7 is queued again.</p>
+
+    <p th:if="${counts.empty}" class="empty">No jobs yet.</p>
+    <table th:unless="${counts.empty}" class="job-counts">
+        <thead>
+        <tr>
+            <th>Type</th>
+            <th class="number">Pending</th>
+            <th class="number">Running</th>
+            <th class="number">Done</th>
+            <th class="number">Dead</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="count : ${counts}">
+            <td th:text="${count.type()}">EMBED</td>
+            <td class="number" th:id="|pending-${count.type()}|" th:text="${count.pending()}">3</td>
+            <td class="number" th:id="|running-${count.type()}|" th:text="${count.running()}">1</td>
+            <td class="number" th:id="|done-${count.type()}|" th:text="${count.done()}">40</td>
+            <td class="number" th:id="|dead-${count.type()}|" th:text="${count.dead()}">2</td>
+        </tr>
+        </tbody>
+    </table>
+
+    <h2>Failed jobs</h2>
+    <p th:if="${failed.empty}" class="empty">No failed jobs.</p>
+    <!-- Error messages can quote anything, so they are shown with th:text (escaped), like issue text. -->
+    <table th:unless="${failed.empty}">
+        <thead>
+        <tr>
+            <th class="number">Job</th>
+            <th>Type</th>
+            <th>Key</th>
+            <th>Status</th>
+            <th class="number">Tries</th>
+            <th>Last error</th>
+            <th>Failed</th>
+            <th>Next try</th>
+            <th></th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="job : ${failed}">
+            <td class="number" th:text="${job.id()}">7</td>
+            <td th:text="${job.type()}">EMBED</td>
+            <td class="job-key"><code class="job-key" th:text="${job.idempotencyKey()}">embed:41</code></td>
+            <td><span class="status" th:classappend="${#strings.toLowerCase(job.status())}"
+                      th:text="${job.status()}">DEAD</span></td>
+            <td class="number" th:text="|${job.attempts()} of ${job.maxAttempts()}|">5 of 5</td>
+            <td class="job-error" th:text="${job.lastError()}">IllegalStateException: Ollama is down</td>
+            <td class="when" th:text="${@formats.utc(job.updatedAt())}">2026-12-04 09:00 UTC</td>
+            <td class="when" th:text="${job.dead()} ? 'none' : ${@formats.utc(job.runAfter())}">none</td>
+            <td class="job-action">
+                <form th:if="${job.dead()}" method="post" th:action="@{/admin/jobs/{id}/run-again(id=${job.id()})}">
+                    <button type="submit">Run again</button>
+                </form>
+            </td>
+        </tr>
+        </tbody>
+    </table>
+</main>
+</body>
+</html>

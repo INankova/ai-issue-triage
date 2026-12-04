@@ -8,7 +8,7 @@ import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
-/** The {@code job} table (migration V11): adding jobs, claiming them and recording how each try ended (P6.1). */
+/** The {@code job} table (migration V11): adding jobs, claiming them and recording how each try ended (P6.1, P6.2). */
 @Component
 class JobStore {
 
@@ -88,29 +88,107 @@ class JobStore {
                 .list();
     }
 
-    /** Marks a running job done. {@code locked_by} stays, as a record of which worker ran it. */
-    void complete(long id, Instant now) {
-        jdbc.sql("UPDATE job SET status = 'DONE', updated_at = :now WHERE id = :id AND status = 'RUNNING'")
-                .param("id", id)
+    /**
+     * Marks a running job done. {@code locked_by} stays, as a record of which worker ran it.
+     *
+     * @return {@code false} when the job's claim was taken back meanwhile (see {@link #releaseStale}), and nothing
+     *     changed
+     */
+    boolean complete(Job job, Instant now) {
+        return jdbc.sql("""
+                        UPDATE job
+                        SET status = 'DONE', updated_at = :now
+                        WHERE id = :id AND status = 'RUNNING' AND attempts = :attempts
+                        """)
+                        .param("id", job.id())
+                        .param("attempts", job.attempts())
+                        .param("now", now.atOffset(ZoneOffset.UTC))
+                        .update()
+                == 1;
+    }
+
+    /**
+     * Records a failed try that leaves the job tries: it waits until {@code runAfter}, then a worker claims it again.
+     *
+     * @return {@code false} when the job's claim was taken back meanwhile, and nothing changed
+     */
+    boolean retry(Job job, String error, Instant runAfter, Instant now) {
+        return jdbc.sql("""
+                        UPDATE job
+                        SET status = 'PENDING', last_error = :error, run_after = :runAfter, updated_at = :now
+                        WHERE id = :id AND status = 'RUNNING' AND attempts = :attempts
+                        """)
+                        .param("error", error)
+                        .param("runAfter", runAfter.atOffset(ZoneOffset.UTC))
+                        .param("now", now.atOffset(ZoneOffset.UTC))
+                        .param("id", job.id())
+                        .param("attempts", job.attempts())
+                        .update()
+                == 1;
+    }
+
+    /**
+     * Records a failed last try: the job is DEAD, and nobody runs it again unless someone asks to on the admin page.
+     *
+     * @return {@code false} when the job's claim was taken back meanwhile, and nothing changed
+     */
+    boolean markDead(Job job, String error, Instant now) {
+        return jdbc.sql("""
+                        UPDATE job
+                        SET status = 'DEAD', last_error = :error, updated_at = :now
+                        WHERE id = :id AND status = 'RUNNING' AND attempts = :attempts
+                        """)
+                        .param("error", error)
+                        .param("now", now.atOffset(ZoneOffset.UTC))
+                        .param("id", job.id())
+                        .param("attempts", job.attempts())
+                        .update()
+                == 1;
+    }
+
+    /**
+     * Takes back the jobs claimed before {@code claimedBefore} that are still RUNNING: their worker has most likely
+     * stopped, for example because the app was killed in the middle of a job. A job with tries left is due again at
+     * once; one whose last try it was is DEAD.
+     *
+     * <p>Each claim counts a try, so the next claim gives the job a higher {@code attempts}. That number is the claim's
+     * token: {@link #complete}, {@link #retry} and {@link #markDead} only change the row while it still matches, so a
+     * worker that was only slow, and answers after all, can't overwrite the new claim.
+     *
+     * @return how many jobs were taken back
+     */
+    int releaseStale(Instant claimedBefore, Instant now) {
+        return jdbc.sql("""
+                        UPDATE job
+                        SET status = CASE WHEN attempts < max_attempts THEN 'PENDING' ELSE 'DEAD' END,
+                            last_error = 'Taken back from ' || locked_by || ', which held it too long and has probably'
+                                         || ' stopped',
+                            run_after = :now,
+                            updated_at = :now
+                        WHERE status = 'RUNNING' AND locked_at < :claimedBefore
+                        """)
+                .param("claimedBefore", claimedBefore.atOffset(ZoneOffset.UTC))
                 .param("now", now.atOffset(ZoneOffset.UTC))
                 .update();
     }
 
     /**
-     * Records a failed try. While the job has tries left it is due again at once; after its last one it is DEAD.
-     * Waiting longer after each failure (backoff) comes with P6.2.
+     * Gives a dead job {@link #DEFAULT_MAX_ATTEMPTS} more tries, due at once, and clears its error so that it leaves
+     * the list of failed jobs. {@code attempts} doesn't go back to 0: it only ever goes up, so it stays a claim's token.
+     *
+     * @return {@code false} when no dead job has this id
      */
-    void fail(Job job, String error, Instant now) {
-        String status = job.attempts() < job.maxAttempts() ? "PENDING" : "DEAD";
-        jdbc.sql("""
+    boolean requeueDead(long id, Instant now) {
+        return jdbc.sql("""
                         UPDATE job
-                        SET status = :status, last_error = :error, run_after = :now, updated_at = :now
-                        WHERE id = :id AND status = 'RUNNING'
+                        SET status = 'PENDING', max_attempts = attempts + :moreTries, last_error = NULL,
+                            run_after = :now, updated_at = :now
+                        WHERE id = :id AND status = 'DEAD'
                         """)
-                .param("status", status)
-                .param("error", error)
-                .param("now", now.atOffset(ZoneOffset.UTC))
-                .param("id", job.id())
-                .update();
+                        .param("moreTries", DEFAULT_MAX_ATTEMPTS)
+                        .param("now", now.atOffset(ZoneOffset.UTC))
+                        .param("id", id)
+                        .update()
+                == 1;
     }
 }

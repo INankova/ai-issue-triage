@@ -14,6 +14,7 @@ import static org.springframework.security.test.web.servlet.response.SecurityMoc
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.unauthenticated;
 
 import io.github.inankova.triage.evaluation.EvalRuns;
+import io.github.inankova.triage.jobs.JobAdmin;
 import io.github.inankova.triage.llm.LlmUsage;
 import io.github.inankova.triage.review.Decision;
 import io.github.inankova.triage.review.ReviewAgreement;
@@ -42,8 +43,8 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 /**
- * Who may do what (ROADMAP P4.5): anyone may read every page; only a signed-in reviewer may accept or correct, and
- * only with the CSRF token. The reviewer's credentials come from configuration, which the environment variables
+ * Who may do what (ROADMAP P4.5, P6.2): anyone may read every page but the admin pages; only a signed-in reviewer
+ * may see those, or accept or correct, and only with the CSRF token. The reviewer's credentials come from configuration, which the environment variables
  * {@code TRIAGE_REVIEWER_USERNAME} and {@code TRIAGE_REVIEWER_PASSWORD} fill in.
  */
 @WebMvcTest(
@@ -53,7 +54,8 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
             QueueController.class,
             DashboardController.class,
             LoginController.class,
-            SimilarIssuesController.class
+            SimilarIssuesController.class,
+            JobsAdminController.class
         })
 @Import({ViewFormats.class, SecurityConfiguration.class})
 @TestPropertySource(
@@ -84,6 +86,9 @@ class SecurityTests {
     @MockitoBean
     private SimilarIssues similarIssues; // answers an empty list, which the panel shows as "nothing similar"
 
+    @MockitoBean
+    private JobAdmin jobs; // answers empty lists: no jobs
+
     SecurityTests(@Autowired MockMvcTester mvc) {
         this.mvc = mvc;
     }
@@ -112,6 +117,32 @@ class SecurityTests {
                 "/js/htmx.min.js")) {
             assertThat(mvc.get().uri(page).exchange()).as(page).hasStatusOk();
         }
+    }
+
+    @Test
+    void theAdminPagesAreForReviewersOnly() {
+        // Job errors can name hosts and ports, so the admin pages are the one place anonymous visitors can't read.
+        MvcTestResult page = mvc.get().uri("/admin/jobs").exchange();
+
+        assertThat(page).hasStatus(HttpStatus.FOUND);
+        assertThat(page.getResponse().getRedirectedUrl()).endsWith("/login");
+        assertThat(mvc.post().uri("/admin/jobs/7/run-again").with(csrf()).exchange())
+                .hasStatus(HttpStatus.FOUND);
+        then(jobs).should(never()).runAgain(anyLong());
+        assertThat(mvc.get().uri("/issues").exchange()).bodyText().doesNotContain("href=\"/admin/jobs\"");
+    }
+
+    @Test
+    @WithMockUser(roles = "VIEWER")
+    void aSignedInUserWithoutTheReviewerRoleCantSeeTheAdminPages() {
+        assertThat(mvc.get().uri("/admin/jobs").exchange()).hasStatus(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    @WithMockUser(roles = "REVIEWER")
+    void aRunAgainWithoutTheCsrfTokenIsForbidden() {
+        assertThat(mvc.post().uri("/admin/jobs/7/run-again").exchange()).hasStatus(HttpStatus.FORBIDDEN);
+        then(jobs).should(never()).runAgain(anyLong());
     }
 
     @Test

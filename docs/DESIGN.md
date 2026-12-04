@@ -333,20 +333,28 @@ The design is two-stage: cheap retrieval first, an expensive judgement only on a
 
 - Jobs live in a `job` table. Workers claim them with `SELECT … FOR UPDATE SKIP LOCKED`, so two workers never take the same job ([ADR-0005](adr/0005-postgres-backed-job-queue.md)).
 - Workers run on virtual threads. Concurrency is limited per job type (for example, at most 4 LLM calls in flight) with a semaphore or a Resilience4j bulkhead.
-- **As built (P6.1):**
-  - **Statuses:** a job is `PENDING` until claimed, then `RUNNING`, then `DONE`. A failed try puts it back to `PENDING` with `last_error`, and after `max_attempts` (5 by default) it is `DEAD`.
+- **As built (P6.1, P6.2):**
+  - **Statuses:** a job is `PENDING` until claimed, then `RUNNING`, then `DONE`.
+    - A failed try puts it back to `PENDING` with `last_error`, due again after a backoff.
+    - After `max_attempts` (5 by default) it is `DEAD`.
+  - **Backoff (P6.2):** 30 s × 2^(try − 1), at most an hour. Jitter then picks a random point between half and all of the wait, so that jobs which failed together don't come back in the same second. With 5 tries a job waits about 30 s, 1, 2 and 4 minutes, then it is dead.
   - **The claim** is one statement:
     - a `MATERIALIZED` CTE picks the due jobs of one type, those due longest first, and locks them with `FOR UPDATE SKIP LOCKED`;
     - the `UPDATE` marks them `RUNNING`, counts the try and records `locked_by` and `locked_at`.
     - Without the lock, two workers can claim the same row; the concurrency test fails then.
   - **No row stays locked while its job runs:** the claim commits at once, and `RUNNING` keeps the other workers away. Holding the lock would mean an open transaction, and a database connection, for the whole of each LLM call.
-    - The price: a job whose worker dies stays `RUNNING`. Getting such jobs back (by `locked_at`) is left for P6.2.
+    - The price: a job whose worker dies stays `RUNNING`. So every minute each instance takes back the jobs claimed more than 10 minutes ago (P6.2): they are `PENDING` again, or `DEAD` if it was their last try. Ten minutes is far longer than a model call may take.
+    - **The try count is the claim's token.** Marking a job done, failed or dead only changes the row while `attempts` still matches the claim. A worker that was only slow, and answers after its job was taken back and claimed again, changes nothing. `attempts` therefore only ever goes up.
   - **Workers:**
     - each app instance has one `JobDispatcher`, which polls every second and runs each job on its own virtual thread;
     - a `Semaphore` per type limits the jobs running at once, per instance, not across instances;
     - only the web application runs workers (`triage.jobs.enabled`); the command profiles and the tests don't.
   - **Handlers:** a module adds a `JobHandler` bean with its `type()`, its `concurrency()` and `handle(job)`. The first ones come with P6.3.
   - **At least once:** in the concurrency test every job runs exactly once, but a worker that stops after the work and before `DONE` means the job runs again. That is why handlers must be idempotent.
+  - **Admin page `/admin/jobs` (P6.2):**
+    - counts per type and status, and the failed jobs (dead, or waiting for another try) with the last error;
+    - **Run again** gives a dead job 5 more tries (`max_attempts = attempts + 5`) and clears its error;
+    - unlike the rest of the app, everything under `/admin` is for reviewers only, reading included: job errors can name hosts and ports.
 - Failed jobs are retried with exponential backoff and jitter. After `max_attempts` a job becomes `DEAD` and shows up on an admin page.
 - **Idempotency:** each job has an idempotency key, for example `classify:{issueId}:{contentHash}:{promptVersion}`, and handlers are safe to re-run.
 - Jobs are enqueued in the same database transaction as the domain change. This works like an outbox pattern, so the database and the queue can't get out of sync.

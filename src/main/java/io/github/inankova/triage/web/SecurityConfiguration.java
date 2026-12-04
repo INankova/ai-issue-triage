@@ -19,8 +19,9 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 
 /**
- * Who may do what (ROADMAP P4.5, DESIGN §13). Anyone may read every page. Accepting or correcting a classification
- * needs a signed-in reviewer and the CSRF token, which Spring Security checks on every POST. Thymeleaf adds the token
+ * Who may do what (ROADMAP P4.5, DESIGN §13). Anyone may read every page except the admin pages under {@code /admin}
+ * (P6.2), which are for reviewers only. Accepting or correcting a classification needs a signed-in reviewer and the
+ * CSRF token, which Spring Security checks on every POST. Thymeleaf adds the token
  * to each form that uses {@code th:action}, and htmx sends it along with the form's fields.
  *
  * <p>Only in a web application: the command profiles, such as {@code eval}, run without a web server, where the
@@ -39,6 +40,10 @@ class SecurityConfiguration {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http.authorizeHttpRequests(requests -> requests
+                        // The admin pages, reading too: job errors can name hosts and ports. First, because the
+                        // first rule that matches a request decides.
+                        .requestMatchers("/admin/**")
+                        .hasRole(REVIEWER)
                         // Read-only browsing for everyone, and the error page whatever request failed.
                         .requestMatchers(HttpMethod.GET, "/**")
                         .permitAll()

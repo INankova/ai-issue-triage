@@ -17,6 +17,8 @@
         <a href="/issues">Issues</a>
         <a href="/queue">Review queue</a>
         <a href="/dashboard">Dashboard</a>
+        <!-- `canReview` comes from CurrentUserAdvice; the admin pages are for reviewers only. -->
+        <a th:if="${canReview}" href="/admin/jobs">Jobs</a>
     </nav>
     <!-- `user` comes from CurrentUserAdvice. Signing out is a POST, so it is a form with the CSRF token. -->
     <a th:if="${user == null}" class="account" href="/login">Sign in</a>

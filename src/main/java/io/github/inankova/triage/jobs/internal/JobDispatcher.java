@@ -3,6 +3,8 @@ package io.github.inankova.triage.jobs.internal;
 import io.github.inankova.triage.jobs.Job;
 import io.github.inankova.triage.jobs.JobHandler;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -15,12 +17,20 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 
 /**
- * The workers of one app instance (DESIGN §11, ROADMAP P6.1). Each {@link #poll()} claims as many due jobs of each type
- * as that type has free slots, and runs each job on its own virtual thread. A semaphore per type keeps at most
- * {@link JobHandler#concurrency()} of its jobs running at once, so that, for example, a local model isn't sent fifty
- * requests together. Several instances can share one queue: the claim makes sure each job goes to one of them.
+ * The workers of one app instance (DESIGN §11, ROADMAP P6.1 and P6.2). Each {@link #poll()} claims as many due jobs of
+ * each type as that type has free slots, and runs each job on its own virtual thread. A semaphore per type keeps at
+ * most {@link JobHandler#concurrency()} of its jobs running at once, so that, for example, a local model isn't sent
+ * fifty requests together. Several instances can share one queue: the claim makes sure each job goes to one of them.
+ *
+ * <p>A failed job is tried again after a wait that grows with each try ({@link Backoff}); after its last try it is DEAD.
  */
 class JobDispatcher implements AutoCloseable {
+
+    /**
+     * After how long a RUNNING job counts as abandoned by its worker. Far longer than any job should take: a model call
+     * gives up after 30 seconds (the HTTP read timeout) and the gateway makes at most two.
+     */
+    static final Duration STALE_AFTER = Duration.ofMinutes(10);
 
     private static final Logger log = LoggerFactory.getLogger(JobDispatcher.class);
 
@@ -30,6 +40,8 @@ class JobDispatcher implements AutoCloseable {
     private final JobStore store;
 
     private final List<HandlerSlots> handlers;
+
+    private final Backoff backoff;
 
     private final Clock clock;
 
@@ -41,7 +53,7 @@ class JobDispatcher implements AutoCloseable {
      * @param workerId stored in {@code locked_by} for each job this dispatcher claims
      * @throws IllegalArgumentException if two handlers run the same type, or one has a concurrency below 1
      */
-    JobDispatcher(JobStore store, List<JobHandler> handlers, Clock clock, String workerId) {
+    JobDispatcher(JobStore store, List<JobHandler> handlers, Backoff backoff, Clock clock, String workerId) {
         Set<String> types = new HashSet<>();
         for (JobHandler handler : handlers) {
             if (!types.add(handler.type())) {
@@ -56,6 +68,7 @@ class JobDispatcher implements AutoCloseable {
         this.handlers = handlers.stream()
                 .map(handler -> new HandlerSlots(handler, new Semaphore(handler.concurrency())))
                 .toList();
+        this.backoff = backoff;
         this.clock = clock;
         this.workerId = workerId;
     }
@@ -85,28 +98,61 @@ class JobDispatcher implements AutoCloseable {
         }
     }
 
+    /**
+     * Takes back the jobs that have been RUNNING for longer than {@link #STALE_AFTER}, from whichever worker: their
+     * worker has most likely stopped. Every instance does it; the database lets only one take back each job.
+     */
+    @Scheduled(fixedDelay = 1, timeUnit = TimeUnit.MINUTES)
+    void recoverStale() {
+        Instant now = clock.instant();
+        int released = store.releaseStale(now.minus(STALE_AFTER), now);
+        if (released > 0) {
+            log.warn("Took back {} job(s) that were RUNNING for over {} minutes", released, STALE_AFTER.toMinutes());
+        }
+    }
+
     /** Runs one job, records how it ended and frees its slot. */
     private void run(HandlerSlots slots, Job job) {
         try {
             slots.handler().handle(job);
-            store.complete(job.id(), clock.instant());
+            if (!store.complete(job, clock.instant())) {
+                log.warn("Job {} ({}) finished after it was taken back; it will run again", job.id(), job.type());
+            }
         } catch (Exception e) {
             if (e instanceof InterruptedException) {
                 Thread.currentThread().interrupt(); // keep the flag for whoever stopped the thread
             }
-            String error = e.getMessage() == null
-                    ? e.getClass().getSimpleName()
-                    : e.getClass().getSimpleName() + ": " + e.getMessage();
+            recordFailure(job, e);
+        } finally {
+            slots.free().release();
+        }
+    }
+
+    /** Puts the job back for a later try, or marks it DEAD if this was its last. */
+    private void recordFailure(Job job, Exception e) {
+        String error = e.getMessage() == null
+                ? e.getClass().getSimpleName()
+                : e.getClass().getSimpleName() + ": " + e.getMessage();
+        Instant now = clock.instant();
+        if (job.attempts() < job.maxAttempts()) {
+            Instant next = now.plus(backoff.delay(job.attempts()));
             log.warn(
-                    "Job {} ({}) failed on try {} of {}: {}",
+                    "Job {} ({}) failed on try {} of {}, next try at {}: {}",
                     job.id(),
                     job.type(),
                     job.attempts(),
                     job.maxAttempts(),
+                    next,
                     error);
-            store.fail(job, error, clock.instant());
-        } finally {
-            slots.free().release();
+            store.retry(job, error, next, now);
+        } else {
+            log.error(
+                    "Job {} ({}) failed on its last try ({}) and is dead: {}",
+                    job.id(),
+                    job.type(),
+                    job.attempts(),
+                    error);
+            store.markDead(job, error, now);
         }
     }
 
