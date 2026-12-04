@@ -267,6 +267,24 @@ Add one row per meaningful run. Never delete rows; bad results are part of the s
 - **ONNX's top 10 matches nomic's top 5** (0.656 and 0.659), so the judge (P5.5) reads 10 candidates and the faster, in-process model stays.
 - These numbers come from an exact search; the HNSW index with iterative scanning returned the exact result on the checks in P5.3.
 
+**Duplicate judge (P5.5).** The `eval-duplicates` command judges a seeded sample through the same `DuplicateDetector` the app uses: the top 10 earlier issues from the HNSW search, then the judge prompt. Half the sample are known duplicates (pairs v1), half are dev issues without a known duplicate. `--duplicates.skip` takes a separate tuning sample from further down the same seeded lists, so a new prompt is tried on other issues than the 100 it is reported on.
+
+```powershell
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval-duplicates,local"
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval-duplicates,local" "-Dspring-boot.run.arguments=--triage.duplicates.prompt-version=v2 --duplicates.positives=20 --duplicates.negatives=20 --duplicates.skip=50"
+```
+
+| Date | Prompt | Sample | Precision | Recall | Original among candidates | Non-duplicates called a duplicate | Precision at 3.6% duplicates | p50 latency | Notes |
+|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-04 | v1 | 50 + 50 (main) | – (0 of 0) | 0.000 | 0.620 | 0% | – | 24.7 s | llama3.2 (3B). Said "not a duplicate" for all 100, even for #40579, whose original #40578 has a near-identical title and ranked first. Its rationale: "different error log". **Kept as the default** because it at least suggests nothing wrong. [Summary](eval-results/2026-12-04-duplicate-judge-v1.md) |
+| 2026-12-04 | v2 | 20 + 20 (tuning, after the first 50) | 0.235 | 0.200 | 0.700 | **40%** | **0.018** | 24.2 s | llama3.2 (3B). The maintainers' definition ("one fix settles both, even with different words, versions or modules") instead of "only when clearly the same". It now flags 8 of 20 issues without a duplicate, and finds the original in only 4 of the 14 cases where it was shown. Not run on the main sample: too weak to be worth 40 minutes. [Summary](eval-results/2026-12-04-duplicate-judge-v2-tuning-sample.md) |
+
+**What the duplicate judge eval says (P5.5):**
+- **llama3.2 (3B) can't judge duplicates.** One prompt makes it refuse everything, and the other makes it accept far too much. The model doesn't tell "the same problem" from "the same topic", whatever the wording. At the real share of duplicates (722 of 20,000, 3.6%), v2's precision would be about 2%: almost every suggestion wrong.
+- **Retrieval sets the ceiling.** The original was among the 10 candidates for 62–70% of duplicates, in line with P5.4's recall@10.
+- **What stays useful:** the "Similar earlier issues" panel (P5.3) shows the same top candidates to a person, who judges them well. The judge, its validation and its storage are built and tested. Next: a stronger model, either the local 8B (2.7× slower, ADR-0010) or a hosted one (S9), measured with the same command and sample.
+- **Base rates matter.** A balanced 50/50 sample hides how bad a 40% false-positive rate is; the report always shows the precision expected at the real share.
+
 **What the baselines say (P2.6):**
 - **The floor is very low.** On balanced dev, B0 scores macro-F1 0.067. B1's simple rules already reach 0.358 on dev and 0.302 on test. The LLM has to clearly beat 0.30 on test to be worth anything.
 - **DOCUMENTATION has clear words** ("docs", "typo", "reference guide"). The other categories don't. Most questions mention an exception or an error and look like bugs: dev has 14 QUESTION issues called BUG. That is the confusion an LLM should fix.

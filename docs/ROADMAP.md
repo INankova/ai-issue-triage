@@ -13,11 +13,11 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 2. Ground truth and eval dataset | 6 | 6 | 10–14 h |
 | 3. LLM classification ⭐ | 9 | 9 | 14–18 h |
 | 4. Review UI | 6 | 6 | 10–14 h |
-| 5. Embeddings and duplicates | 6 | 4 | 14–18 h |
+| 5. Embeddings and duplicates | 6 | 5 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **49** | **≈ 100–140 h** |
+| **Core total** | **68** | **50** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -508,8 +508,30 @@ Design: [DESIGN §9](DESIGN.md#9-duplicate-detection), [ADR-0003](adr/0003-postg
     - `RetrievalMetricsTests`.
     - `RetrievalEvalTests` (stub embedder): order, earlier only, top-k cut-off, batching, prefixes.
     - `DatasetFilesTests`: reading the pairs back.
-- [ ] **P5.5 Duplicate judge:** an LLM judge over the top-k candidates with a validated verdict, stored in `duplicate_candidate`.
-  *Done when:* precision and recall of the final decisions are in the experiment log.
+- [x] **P5.5 Duplicate judge:** an LLM judge over the top-k candidates with a validated verdict, stored in `duplicate_candidate`.
+  *Done 2026-12-04:*
+  - **Judge (`DuplicateJudge`, `DuplicateDetector`):**
+    - the top 10 earlier issues from the search (ADR-0011) go to the model with the new issue, in `<issue>` and `<candidate number="…">` delimiters; candidate bodies are cut to 500 characters and tags inside issue text are neutralized;
+    - the answer `{duplicateOf, confidence, rationale}` is held to a JSON Schema;
+    - `VerdictParser` accepts `duplicateOf` only as null or a candidate shown, and an invalid answer gets one retry, then `INVALID_OUTPUT`;
+    - `judge()` decides; `check()` also stores the decision.
+  - **V10 `duplicate_candidate`:** one row per check (candidates shown, status, chosen original, confidence, rationale, error, call, prompt, model, attempts). It replaces DESIGN's row per candidate (DESIGN §7).
+  - **Prompts:**
+    - `prompts/duplicate/v1.st` and `v2.st`, selected with `triage.duplicates.prompt-version` (default `v1`);
+    - v2 states the maintainers' definition (one fix settles both) instead of "only when clearly the same".
+  - **Eval (`eval-duplicates`):**
+    - a seeded sample of known duplicates and of dev issues without a known duplicate, through `DuplicateDetector.judge`;
+    - it reports precision, recall, the retrieval ceiling, the false-positive rate and the precision expected at the real 3.6% share (`DuplicateEvalMetrics`);
+    - `--duplicates.skip` gives a separate tuning sample.
+  - **Result with llama3.2 (3B), in the experiment log:**
+    - v1 on the main 100 said "not a duplicate" every time (recall 0, no "duplicate" decisions), although the original was among the candidates for 62%;
+    - v2 on a separate 40-case tuning sample reached precision 0.235 and recall 0.20, but flagged 40% of issues without a duplicate, which is about 2% precision at the real share. It wasn't worth running on the main sample;
+    - **the 3B model can't judge duplicates**, so `v1` stays the default (it suggests nothing wrong) and the "Similar earlier issues" panel is how duplicates reach a reviewer. A stronger model (local 8B or hosted, S9) is next, measured with the same command.
+  - **Tests:**
+    - `JudgePromptTests`: delimiters, cut-off, neutralizing, retry, both versions.
+    - `VerdictParserTests`: valid answers; a made-up number, missing or broken fields, and no JSON refused.
+    - `DuplicateJudgeTests` (Testcontainers, stubbed search and model): duplicate, not a duplicate, retry, giving up, no candidates, and the stored row.
+    - `DuplicateEvalMetricsTests`: counts, rates, and precision at a share.
 - [ ] **P5.6 kNN baseline and dynamic few-shot:** B2 (kNN label vote), then a new prompt version with examples retrieved from the train pool.
   *Done when:* both rows are in the experiment log.
 
