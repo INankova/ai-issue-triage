@@ -3,10 +3,13 @@ package io.github.inankova.triage.triage.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
+import io.github.inankova.triage.issues.Category;
 import io.github.inankova.triage.llm.LlmRequest;
+import io.github.inankova.triage.triage.TriageExample;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
@@ -60,6 +63,40 @@ class TriagePromptTests {
         assertThat(rendered).isEqualTo(resource("prompts/triage/" + version + "-golden.txt"));
         assertThat(request.purpose()).isEqualTo("triage");
         assertThat(request.promptVersion()).isEqualTo(version);
+    }
+
+    @Test
+    void rendersVersion4WithItsExamplesExactlyAsItsGoldenFile() throws IOException {
+        // v4 (P5.6) shows earlier issues of the train pool, with the maintainers' category, before the issue.
+        List<TriageExample> examples = List.of(
+                new TriageExample(Category.BUG, "Context fails to load after upgrade to 3.4", "NPE in the logs."),
+                new TriageExample(Category.QUESTION, "How do I set the port in tests?", null));
+
+        LlmRequest request = TriagePrompt.load("v4").request(TITLE, fixtureBody(), examples);
+
+        String rendered = "=== system ===\n" + request.system() + "\n=== user ===\n" + request.user() + "\n";
+        assertThat(rendered).isEqualTo(resource("prompts/triage/v4-golden.txt"));
+    }
+
+    @Test
+    void showsNoExamplesBlockWithoutExamples() {
+        TriagePrompt prompt = TriagePrompt.load("v1");
+
+        assertThat(prompt.request(TITLE, "It fails.", List.of()).user())
+                .isEqualTo(prompt.request(TITLE, "It fails.").user());
+    }
+
+    @Test
+    void keepsTheExamplesInTheRetry() {
+        TriagePrompt prompt = TriagePrompt.load("v4");
+        List<TriageExample> examples = List.of(new TriageExample(Category.BUG, "Old bug", "Body"));
+
+        LlmRequest retry = prompt.retryRequest(TITLE, "It fails.", examples, "confidence must be between 0.0 and 1.0");
+
+        assertThat(retry.user())
+                .startsWith("<examples>")
+                .contains("<example category=\"BUG\">")
+                .endsWith("Answer again with one JSON object and nothing else.");
     }
 
     @Test

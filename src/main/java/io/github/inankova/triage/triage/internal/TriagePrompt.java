@@ -2,10 +2,13 @@ package io.github.inankova.triage.triage.internal;
 
 import io.github.inankova.triage.llm.LlmRequest;
 import io.github.inankova.triage.triage.TriageClassifier;
+import io.github.inankova.triage.triage.TriageExample;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * One version of the triage prompt (DESIGN §8.3). The instructions come from {@code prompts/triage/<version>.st} and
@@ -56,13 +59,27 @@ final class TriagePrompt {
      * delimiters.
      */
     LlmRequest retryRequest(String title, String body, String error) {
-        String user = request(title, body).user() + "\n\nYour previous answer was not valid: " + error
+        return retryRequest(title, body, List.of(), error);
+    }
+
+    /** {@link #retryRequest(String, String, String)} with the same examples as the first request. */
+    LlmRequest retryRequest(String title, String body, List<TriageExample> examples, String error) {
+        String user = request(title, body, examples).user() + "\n\nYour previous answer was not valid: " + error
                 + ". Answer again with one JSON object and nothing else.";
         return new LlmRequest(PURPOSE, version, instructions, user);
     }
 
     /** The request for one issue. */
     LlmRequest request(String title, String body) {
+        return request(title, body, List.of());
+    }
+
+    /**
+     * The request for one issue, with earlier issues as examples before it (v4, P5.6). They go into the user message
+     * rather than the instructions, because they change from issue to issue while the instructions stay the same.
+     * Without examples the message is exactly the issue, as in v1 to v3.
+     */
+    LlmRequest request(String title, String body, List<TriageExample> examples) {
         String issue = """
                 <issue>
                 <title>%s</title>
@@ -70,6 +87,23 @@ final class TriagePrompt {
                 %s
                 </body>
                 </issue>""".formatted(PromptInput.title(title), PromptInput.body(body));
-        return new LlmRequest(PURPOSE, version, instructions, issue);
+        String user = examples.isEmpty() ? issue : examples(examples) + "\n\n" + issue;
+        return new LlmRequest(PURPOSE, version, instructions, user);
+    }
+
+    /** The examples in their delimiters, each with its maintainers' category; their text is cut short. */
+    private static String examples(List<TriageExample> examples) {
+        return examples.stream()
+                .map(example -> """
+                        <example category="%s">
+                        <title>%s</title>
+                        <body>
+                        %s
+                        </body>
+                        </example>""".formatted(
+                                example.category(),
+                                PromptInput.title(example.title()),
+                                PromptInput.exampleBody(example.body())))
+                .collect(Collectors.joining("\n", "<examples>\n", "\n</examples>"));
     }
 }

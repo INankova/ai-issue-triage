@@ -24,12 +24,6 @@ public final class RetrievalEval {
      */
     public record Document(int number, Instant createdAt, String text) {}
 
-    /** Turns texts into vectors, one per text, in the same order: the llm gateway in the command, a stub in tests. */
-    @FunctionalInterface
-    public interface Embedder {
-        List<float[]> embed(List<String> texts);
-    }
-
     /** {@link #ranks(List, List, Embedder, String, String, int, int)} with the top {@value RetrievalMetrics#TOP_K}. */
     public static List<Integer> ranks(
             List<Document> documents,

@@ -21,15 +21,24 @@ final class PromptInput {
 
     static final int KEEP_LAST_LINES = 5;
 
+    /**
+     * A few-shot example's body (P5.6) only has to show what kind of issue it is, and several examples share one
+     * prompt, so it is cut much shorter than the issue's.
+     */
+    static final int MAX_EXAMPLE_BODY_CHARS = 500;
+
     /** GitHub doesn't show HTML comments, and the issue template lives in them. */
     private static final Pattern HTML_COMMENT = Pattern.compile("<!--.*?-->", Pattern.DOTALL);
 
     /** Two or more blank lines in a row. */
     private static final Pattern BLANK_LINES = Pattern.compile("\n(?:[ \t]*\n){2,}");
 
-    /** The start of one of our own tags, such as {@code </issue>} or {@code <TITLE>}, but not {@code <bodyguard>}. */
+    /**
+     * The start of one of our own tags, such as {@code </issue>}, {@code <TITLE>} or {@code <example}, but not
+     * {@code <bodyguard>}.
+     */
     private static final Pattern DELIMITER_TAG =
-            Pattern.compile("<(?=/?(?:issue|title|body)\\b)", Pattern.CASE_INSENSITIVE);
+            Pattern.compile("<(?=/?(?:issue|title|body|examples?)\\b)", Pattern.CASE_INSENSITIVE);
 
     private PromptInput() {}
 
@@ -46,6 +55,15 @@ final class PromptInput {
      * {@value #MAX_BODY_CHARS} characters, and unable to break out of its delimiters.
      */
     static String body(String raw) {
+        return body(raw, MAX_BODY_CHARS);
+    }
+
+    /** {@link #body(String)} for a few-shot example: the same, but cut to {@value #MAX_EXAMPLE_BODY_CHARS}. */
+    static String exampleBody(String raw) {
+        return body(raw, MAX_EXAMPLE_BODY_CHARS);
+    }
+
+    private static String body(String raw, int maxChars) {
         if (raw == null) {
             return "";
         }
@@ -53,7 +71,7 @@ final class PromptInput {
         text = HTML_COMMENT.matcher(text).replaceAll("");
         text = shortenCodeBlocks(text);
         text = BLANK_LINES.matcher(text).replaceAll("\n\n");
-        text = cut(text.strip());
+        text = cut(text.strip(), maxChars);
         return neutralizeDelimiters(text); // last, so that cutting can't split an "&lt;"
     }
 
@@ -93,13 +111,13 @@ final class PromptInput {
     }
 
     /** Cuts at the last line break before the limit, or mid-line if there is none in the second half. */
-    private static String cut(String text) {
-        if (text.length() <= MAX_BODY_CHARS) {
+    private static String cut(String text, int maxChars) {
+        if (text.length() <= maxChars) {
             return text;
         }
-        int end = text.lastIndexOf('\n', MAX_BODY_CHARS);
-        if (end < MAX_BODY_CHARS / 2) {
-            end = MAX_BODY_CHARS;
+        int end = text.lastIndexOf('\n', maxChars);
+        if (end < maxChars / 2) {
+            end = maxChars;
         }
         return text.substring(0, end) + "\n[... rest of the issue omitted ...]";
     }

@@ -13,11 +13,11 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 2. Ground truth and eval dataset | 6 | 6 | 10–14 h |
 | 3. LLM classification ⭐ | 9 | 9 | 14–18 h |
 | 4. Review UI | 6 | 6 | 10–14 h |
-| 5. Embeddings and duplicates | 6 | 5 | 14–18 h |
+| 5. Embeddings and duplicates | 6 | 6 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **50** | **≈ 100–140 h** |
+| **Core total** | **68** | **51** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -532,8 +532,24 @@ Design: [DESIGN §9](DESIGN.md#9-duplicate-detection), [ADR-0003](adr/0003-postg
     - `VerdictParserTests`: valid answers; a made-up number, missing or broken fields, and no JSON refused.
     - `DuplicateJudgeTests` (Testcontainers, stubbed search and model): duplicate, not a duplicate, retry, giving up, no candidates, and the stored row.
     - `DuplicateEvalMetricsTests`: counts, rates, and precision at a share.
-- [ ] **P5.6 kNN baseline and dynamic few-shot:** B2 (kNN label vote), then a new prompt version with examples retrieved from the train pool.
-  *Done when:* both rows are in the experiment log.
+- [x] **P5.6 kNN baseline and dynamic few-shot:** B2 (kNN label vote), then a new prompt version with examples retrieved from the train pool.
+  *Done 2026-12-04:*
+  - **`TrainPool`** embeds the 2,264 train-pool issues with their maintainers' category through the gateway, and finds the nearest ones to an issue by exact cosine similarity. It never contains dev or test issues. `Embedder` is now a top-level interface shared with the retrieval eval.
+  - **B2 (`KnnClassifier`, `--eval.classifier=b2`):** a majority vote of the 7 nearest, a tie going to the more similar side, and the vote share as confidence.
+    - dev macro-F1 **0.432** (B1 0.358, LLM 0.519); test **0.303** (B1 0.302, LLM 0.502);
+    - **it beats the LLM on INVALID** (test F1 0.315 against 0.039), which the README now says.
+  - **Prompt v4 with dynamic few-shot:**
+    - `TriageClassifier.classify(title, body, examples)` and `TriageExample`;
+    - the examples go into the user message in `<examples>` before the issue, neutralized and cut to 500 characters, with a golden file for v4;
+    - the eval adds them with `--eval.examples=4`, and `LlmClassifier` picks the nearest train-pool issues;
+    - on dev-50: **0.505 against v1's 0.620**, and three times slower (16 s per issue), so it was not run further. The final prompt and production triage stay on v1.
+  - **Tests:**
+    - `TrainPoolTests`, `KnnClassifierTests` (vote, tie-break, confidence).
+    - `LlmClassifierTests`: nearest examples passed, none by default.
+    - `TriagePromptTests`: v4 golden, no block without examples, examples kept in the retry.
+    - `PromptInputTests`: the example body cut, the example tags neutralized.
+    - `LlmTriageClassifierTests`: examples in every attempt.
+  - **🏁 Phase 5 is done.**
 
 ## Phase 6: Jobs, webhooks, resilience (12–16 h)
 

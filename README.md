@@ -4,13 +4,14 @@
 
 A Spring Boot service that triages GitHub issues for a large open-source project. It classifies issues, finds likely duplicates and drafts replies, and it routes every suggestion through a human review queue. Its accuracy is **measured** against labels the project's maintainers applied.
 
-> 🚧 **Status: MVP reached, review UI done.** Phases 0–4 are done: foundations, data ingestion, eval datasets and baselines, LLM classification, and the review UI.
+> 🚧 **Status: MVP reached; review UI and embeddings done.** Phases 0–5 are done: foundations, data ingestion, eval datasets and baselines, LLM classification, the review UI, and embeddings with duplicate search.
 > - An issues page shows each prediction next to the maintainers' label, and a signed-in reviewer can accept or correct it.
 > - A review queue lists what still needs a human, least certain first.
 > - A dashboard shows the eval results, the agreement from reviews and the model calls per day.
 > - Reviewed labels can be exported as feedback data, never mixed into a test set.
+> - All 20,000 issues are embedded in process, and an issue's page shows its most similar earlier issues. The retrieval, the duplicate judge, a kNN baseline and few-shot prompting are all measured.
 >
-> Embeddings and duplicate detection (Phase 5) are next. Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
+> Background jobs, webhooks and resilience (Phase 6) are next. Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## What it does
 
@@ -51,7 +52,7 @@ Details: [docs/DESIGN.md](docs/DESIGN.md)
 |---|---|---|---|---|---|
 | Majority-class baseline | n/a | 0.057 | 0% | $0 | n/a |
 | Keyword baseline | n/a | 0.302 | 0% | $0 | n/a |
-| kNN over embeddings | embedding model | | | | |
+| kNN over embeddings (7 nearest train issues vote) | all-MiniLM-L6-v2, in process | 0.303 | 0% | $0 | n/a |
 | LLM, prompt v1, free-text JSON | llama3.2 3B, local CPU | 0.472 | 0% | $0 | 5.4 s |
 | LLM, final: prompt v1 + structured output | llama3.2 3B, local CPU | **0.502** | 0% | $0 | 5.4 s |
 
@@ -62,6 +63,9 @@ What they say so far ([details](docs/EVALUATION.md#8-experiment-log)):
 - Making the model follow a JSON Schema (structured output) did more than any prompt rewording: invalid answers went from 24% to 0%.
 - The model can't yet tell a real bug from a user's own problem: INVALID is almost never predicted, and its confidence isn't calibrated. No threshold keeps 95% precision, so every result still goes to a human.
 - Bigger isn't better on a laptop: on the dev split, `llama3.1:8b` scored no better than the 3B model (0.455 vs 0.519) at 2.7× the latency, and a 1B model was unusable ([ADR-0010](docs/adr/0010-default-local-model.md)).
+- **The kNN baseline beats the LLM on one category: INVALID** (F1 0.315 against 0.039 on test). Overall the LLM is far ahead (0.502 against 0.303), and better on every other category.
+- Showing the model similar earlier issues as examples (dynamic few-shot, prompt v4) made it worse on dev-50 (0.505 against 0.620) and three times slower, so the final prompt stays v1.
+- Duplicate detection: the embedding search finds the original among the 10 nearest earlier issues for 66% of known duplicates. The 3B model can't judge which one it is, so a reviewer sees the "Similar earlier issues" panel instead ([EVALUATION](docs/EVALUATION.md#8-experiment-log), [ADR-0011](docs/adr/0011-embedding-model.md)).
 
 ## Tech stack
 

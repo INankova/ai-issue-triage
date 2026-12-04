@@ -7,11 +7,13 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
+import io.github.inankova.triage.issues.Category;
 import io.github.inankova.triage.llm.LlmEmbeddings;
 import io.github.inankova.triage.llm.LlmException;
 import io.github.inankova.triage.llm.LlmGateway;
 import io.github.inankova.triage.llm.LlmRequest;
 import io.github.inankova.triage.llm.LlmResponse;
+import io.github.inankova.triage.triage.TriageExample;
 import io.github.inankova.triage.triage.TriageOutcome;
 import io.github.inankova.triage.triage.TriageOutcome.InvalidOutput;
 import io.github.inankova.triage.triage.TriageOutcome.Valid;
@@ -129,6 +131,20 @@ class LlmTriageClassifierTests {
         classifier(gateway, new TriageProperties("v1", null, false)).classify("Startup fails", "Stack trace below");
 
         assertThat(gateway.requests.getFirst().outputSchema()).isNull();
+    }
+
+    @Test
+    void sendsTheExamplesWithEveryAttempt() {
+        // Prompt v4 with dynamic few-shot examples (P5.6): the retry must show the same examples.
+        ScriptedGateway gateway = new ScriptedGateway(OUT_OF_RANGE, GOOD);
+        List<TriageExample> examples = List.of(new TriageExample(Category.BUG, "Context fails to load", "NPE"));
+
+        classifier(gateway, new TriageProperties("v4", null, null))
+                .classify("Startup fails", "Stack trace below", examples);
+
+        assertThat(gateway.requests)
+                .extracting(LlmRequest::user)
+                .allMatch(user -> user.startsWith("<examples>\n<example category=\"BUG\">"));
     }
 
     @Test

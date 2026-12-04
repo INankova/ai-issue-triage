@@ -4,11 +4,13 @@ import io.github.inankova.triage.llm.LlmGateway;
 import io.github.inankova.triage.llm.LlmRequest;
 import io.github.inankova.triage.llm.LlmResponse;
 import io.github.inankova.triage.triage.TriageClassifier;
+import io.github.inankova.triage.triage.TriageExample;
 import io.github.inankova.triage.triage.TriageOutcome;
 import io.github.inankova.triage.triage.TriageOutcome.InvalidOutput;
 import io.github.inankova.triage.triage.TriageOutcome.Valid;
 import io.github.inankova.triage.triage.internal.ParsedAnswer.Parsed;
 import io.github.inankova.triage.triage.internal.ParsedAnswer.Rejected;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -53,11 +55,13 @@ class LlmTriageClassifier implements TriageClassifier {
     }
 
     @Override
-    public TriageOutcome classify(String title, String body) {
+    public TriageOutcome classify(String title, String body, List<TriageExample> examples) {
         String error = null;
         LlmResponse response = null;
         for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-            LlmRequest request = attempt == 1 ? prompt.request(title, body) : prompt.retryRequest(title, body, error);
+            LlmRequest request = attempt == 1
+                    ? prompt.request(title, body, examples)
+                    : prompt.retryRequest(title, body, examples, error);
             response = gateway.chat(request.withOutputSchema(outputSchema));
             switch (parser.parse(response.text())) {
                 case Parsed parsed -> {
