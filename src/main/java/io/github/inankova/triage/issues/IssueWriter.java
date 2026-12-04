@@ -2,8 +2,10 @@ package io.github.inankova.triage.issues;
 
 import static io.github.inankova.triage.issues.SqlTimestamps.utc;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The only code that writes the {@code issue} table; everything else reads through {@link IssueRepository}.
@@ -14,7 +16,11 @@ import org.springframework.stereotype.Component;
 @Component
 public class IssueWriter {
 
+    // The CTE reads the stored hash before the upsert: every part of one statement sees the table as it was when the
+    // statement started, so RETURNING can compare the old hash with the new one. For a new issue the CTE is empty, and
+    // anything IS DISTINCT FROM the resulting NULL.
     private static final String UPSERT = """
+            WITH previous AS (SELECT content_hash FROM issue WHERE github_id = :githubId)
             INSERT INTO issue (github_id, repo, number, title, body, state, state_reason, labels,
                                author_login, author_is_bot, html_url, comments_count,
                                created_at, updated_at, closed_at, content_hash, synced_at)
@@ -38,17 +44,27 @@ public class IssueWriter {
                 closed_at      = EXCLUDED.closed_at,
                 content_hash   = EXCLUDED.content_hash,
                 synced_at      = EXCLUDED.synced_at
+            RETURNING id, content_hash IS DISTINCT FROM (SELECT content_hash FROM previous) AS text_changed
             """;
 
     private final JdbcClient jdbc;
 
-    public IssueWriter(JdbcClient jdbc) {
+    private final ApplicationEventPublisher events;
+
+    public IssueWriter(JdbcClient jdbc, ApplicationEventPublisher events) {
         this.jdbc = jdbc;
+        this.events = events;
     }
 
-    /** Inserts the issue, or updates it if an issue with the same GitHub id is already stored. */
-    public void upsert(IssueSnapshot issue) {
-        jdbc.sql(UPSERT)
+    /**
+     * Inserts the issue, or updates it if an issue with the same GitHub id is already stored. When the issue is new or
+     * its text changed, it publishes {@link IssueTextChanged} in the same transaction, so whatever the listeners queue
+     * is stored with the issue or not at all (ROADMAP P6.3).
+     */
+    @Transactional
+    public UpsertedIssue upsert(IssueSnapshot issue) {
+        String contentHash = ContentHash.of(issue.title(), issue.body());
+        UpsertedIssue upserted = jdbc.sql(UPSERT)
                 .param("githubId", issue.githubId())
                 .param("repo", issue.repo())
                 .param("number", issue.number())
@@ -64,7 +80,13 @@ public class IssueWriter {
                 .param("createdAt", utc(issue.createdAt()))
                 .param("updatedAt", utc(issue.updatedAt()))
                 .param("closedAt", utc(issue.closedAt()))
-                .param("contentHash", ContentHash.of(issue.title(), issue.body()))
-                .update();
+                .param("contentHash", contentHash)
+                .query((row, rowNumber) ->
+                        new UpsertedIssue(row.getLong("id"), contentHash, row.getBoolean("text_changed")))
+                .single();
+        if (upserted.textChanged()) {
+            events.publishEvent(new IssueTextChanged(upserted.id(), contentHash, issue.state()));
+        }
+        return upserted;
     }
 }
