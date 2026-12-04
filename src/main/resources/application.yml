@@ -59,6 +59,9 @@ triage:
   duplicates:
     # The duplicate judge's prompt in src/main/resources/prompts/duplicate/ (P5.5). Released versions are never edited.
     prompt-version: v1
+  jobs:
+    # Run the background job workers (P6.1). Only the web application has them; the command profiles never do.
+    enabled: true
   security:
     reviewer:
       # The one reviewer account (P4.5), from environment variables. No password means no account: the app is read-only.
