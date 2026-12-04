@@ -158,7 +158,7 @@ All schema changes go through Flyway migrations (`src/main/resources/db/migratio
 | `issue_cross_reference` | `id`, `issue_id`, `source_repo`, `source_number`, `source_is_pull_request`, `created_at` | Issues and pull requests that mentioned an issue (timeline `cross-referenced` events); one row per source |
 | `ground_truth` | `issue_id`, `category`, `is_regression`, `needs_info`, `duplicate_of_issue_id`, `source`, `mapped_at` | Derived from labels. Kept separate so prediction code never reads it |
 | `import_run` | `id`, `repo`, `started_at`, `finished_at`, `issues_seen`, `issues_upserted`, `status`, `error` | Import history and statistics |
-| `issue_embedding` | `issue_id`, `model`, `embedding vector(N)`, `created_at` | HNSW index with `vector_cosine_ops`. N is fixed by the chosen model; changing models means a new migration |
+| `issue_embedding` | `issue_id`, `model`, `content_hash`, `embedding vector(384)`, `created_at` | One per issue (P5.1). HNSW index with `vector_cosine_ops`. 384 is all-MiniLM-L6-v2's size; changing to a model of another size means a new migration. `content_hash` is the issue's at embedding time, so an edited issue is embedded again |
 | `llm_call` | `id`, `purpose`, `provider`, `model`, `prompt_version`, `input_tokens`, `output_tokens`, `cost_usd`, `latency_ms`, `status`, `error`, `created_at` | Audit trail and the source of every cost number |
 | `triage_result` | `id`, `issue_id`, `content_hash`, `llm_call_id`, `prompt_version`, `model`, `category`, `is_regression`, `confidence`, `rationale`, `status`, `error`, `attempts`, `created_at` | `status`: `AUTO_ACCEPTED`, `NEEDS_REVIEW` or `INVALID_OUTPUT`. An `INVALID_OUTPUT` row has only `error`; a valid one has every answer field. `attempts` is 2 when the retry was needed. `content_hash` is the issue's at classification time: an unchanged issue reuses its valid result (P3.8). `needs_info` comes back with its ground truth (P3.2) |
 | `duplicate_candidate` | `id`, `issue_id`, `candidate_issue_id`, `rank`, `similarity`, `judge_verdict`, `judge_confidence`, `rationale` | |
@@ -272,11 +272,18 @@ A model's self-reported confidence is a weak signal, because LLMs tend to be ove
 The design is two-stage: cheap retrieval first, an expensive judgement only on a handful of candidates.
 
 1. **Text:** the title plus the first ~2,000 characters of the body, with code blocks and stack traces shortened. The exact preprocessing is tuned by eval.
+
+   **Built in P5.1 (`EmbeddingText`):** HTML comments from issue templates are removed, a code block keeps its first 5 lines, a run of stack-trace lines keeps its first 3, blank-line runs become one, and the body is cut after 2,000 characters.
 2. **Embedding:** the model is chosen by eval from these candidates:
    - in-process ONNX (`all-MiniLM-L6-v2`, 384 dimensions, no external service);
    - Ollama `nomic-embed-text` (768 dimensions).
 
    Both are free. Start with in-process ONNX, which is the simplest to deploy and fast on a CPU. A hosted embedding model can be compared later.
+
+   **Built in P5.1:**
+   - `spring.ai.model.embedding: transformers` picks the ONNX model. Spring AI downloads `model.onnx` (about 90 MB) on the first start and caches it.
+   - Every embedding call goes through `LlmGateway.embed`, one call per batch, and is logged in `llm_call` (purpose `embedding`, provider `transformers`, $0) under the same daily budget.
+   - Tests set `spring.ai.model.embedding: none` in `src/test/resources/config/application.yml` and stub the model, so nothing is downloaded during `verify`.
 3. **Search:** a pgvector HNSW index with cosine distance, queried with `ORDER BY embedding <=> :query LIMIT :k`. Only issues created *before* the query issue are searched, excluding the issue itself.
 4. **Judge:** the LLM sees the new issue and the top-k candidates (k ≈ 5) and returns `{duplicateOf, confidence, rationale}`. The result is validated: `duplicateOf` must be one of the candidates or null.
 5. **Metrics:** retrieval recall@k and MRR, then precision and recall of the final duplicate decisions.

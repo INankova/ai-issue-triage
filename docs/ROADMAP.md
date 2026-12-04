@@ -13,11 +13,11 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 2. Ground truth and eval dataset | 6 | 6 | 10–14 h |
 | 3. LLM classification ⭐ | 9 | 9 | 14–18 h |
 | 4. Review UI | 6 | 6 | 10–14 h |
-| 5. Embeddings and duplicates | 6 | 0 | 14–18 h |
+| 5. Embeddings and duplicates | 6 | 1 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **45** | **≈ 100–140 h** |
+| **Core total** | **68** | **46** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -433,8 +433,24 @@ Design: [ADR-0006](adr/0006-server-side-ui-thymeleaf-htmx.md)
 
 Design: [DESIGN §9](DESIGN.md#9-duplicate-detection), [ADR-0003](adr/0003-postgresql-with-pgvector.md)
 
-- [ ] **P5.1 Embeddings through the gateway:** Spring AI Transformers (ONNX) by default, an `issue_embedding` table with an HNSW index, and text preprocessing.
-  *Done when:* the migration creates the index and the embedding code is tested with a stub.
+- [x] **P5.1 Embeddings through the gateway:** Spring AI Transformers (ONNX) by default, an `issue_embedding` table with an HNSW index, and text preprocessing.
+  *Done 2026-12-04:*
+  - **Model:**
+    - `spring-ai-starter-model-transformers` (all-MiniLM-L6-v2, 384 dimensions, in process, $0), chosen with `spring.ai.model.embedding: transformers`, so the Ollama starter starts no second embedding model;
+    - Spring AI downloads `model.onnx` (about 90 MB) on the first start and caches it;
+    - tests set `embedding: none` in `src/test/resources/config/application.yml`, which Spring Boot reads after the main `application.yml`, so `verify` downloads and loads nothing.
+  - **Gateway:** `LlmGateway.embed(purpose, texts)` makes one call per batch. Each call is logged in `llm_call` (provider and model from `triage.llm.embedding.*`, tokens as reported, $0, failures too) and checked against the daily budget. The embedding model is injected as `Optional`, so the app also starts without one; only `embed` then fails, with a message that names the property to set.
+  - **New `similarity` module:**
+    - `EmbeddingText`: title plus up to 2,000 characters of body, with template HTML comments removed, code blocks cut to 5 lines and stack traces to 3 frames;
+    - `IssueEmbeddings` / `IssueEmbedder`: embeds a batch of issues in one gateway call and stores each vector with the content hash it was made from;
+    - `IssueEmbeddingStore`: writes vectors as pgvector text cast to `vector`, upsert per issue, and refuses a vector of the wrong size with a clear message.
+  - **V9:** `issue_embedding` (`issue_id` PK, `model`, `content_hash`, `embedding vector(384)`, `created_at`) with an HNSW index on `vector_cosine_ops`.
+  - **Tests:**
+    - `SpringAiLlmGatewayTests`: stub embedding model for one call per batch, the logged row, reported model and tokens, failure, budget and missing model.
+    - `EmbeddingTextTests`: 8 rules.
+    - `IssueEmbeddingStoreTests` (Testcontainers): round trip, replacement, wrong size, and the HNSW index in `pg_indexes`.
+    - `IssueEmbedderTests`: one stubbed gateway call, vectors and hashes stored, and no call for no issues.
+  - **Not run yet:** the real ONNX model. The backfill (P5.2) is its first real use.
 - [ ] **P5.2 Backfill job:** embed all imported issues in batches.
   *Done when:* every issue has an embedding and the duration is recorded.
 - [ ] **P5.3 Similar-issues search:** a `JdbcClient` query using `<=>`, restricted to earlier issues and excluding the issue itself, plus an endpoint and a "Similar issues" panel.

@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.within;
 
 import io.github.inankova.triage.TestcontainersConfiguration;
 import io.github.inankova.triage.llm.LlmBudgetExceededException;
+import io.github.inankova.triage.llm.LlmEmbeddings;
 import io.github.inankova.triage.llm.LlmException;
 import io.github.inankova.triage.llm.LlmRequest;
 import io.github.inankova.triage.llm.LlmResponse;
@@ -22,6 +23,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -32,6 +34,12 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.document.Document;
+import org.springframework.ai.embedding.Embedding;
+import org.springframework.ai.embedding.EmbeddingModel;
+import org.springframework.ai.embedding.EmbeddingRequest;
+import org.springframework.ai.embedding.EmbeddingResponse;
+import org.springframework.ai.embedding.EmbeddingResponseMetadata;
 import org.springframework.ai.model.tool.StructuredOutputChatOptions;
 import org.springframework.ai.ollama.api.OllamaChatOptions;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,8 +48,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
- * The gateway with a stubbed {@link ChatModel}, so no real model is called (CLAUDE.md), and the real {@code llm_call}
- * table, so the logged row is checked as stored (ROADMAP P3.1).
+ * The gateway with a stubbed {@link ChatModel} and {@link EmbeddingModel}, so no real model is called (CLAUDE.md), and
+ * the real {@code llm_call} table, so the logged row is checked as stored (ROADMAP P3.1, P5.1).
  */
 @DataJpaTest
 @Import(TestcontainersConfiguration.class)
@@ -65,8 +73,14 @@ class SpringAiLlmGatewayTests {
 
     private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
 
+    /** The embedding model the default profile uses: in process, so no provider and no price (P5.1). */
+    private static final EmbeddingProperties EMBEDDING = new EmbeddingProperties("transformers", "all-MiniLM-L6-v2");
+
     /** Every prompt the stubbed model received. */
     private final List<Prompt> prompts = new ArrayList<>();
+
+    /** Every request the stubbed embedding model received. */
+    private final List<EmbeddingRequest> embeddingRequests = new ArrayList<>();
 
     SpringAiLlmGatewayTests(@Autowired JdbcClient jdbc) {
         this.jdbc = jdbc;
@@ -226,6 +240,81 @@ class SpringAiLlmGatewayTests {
         assertThat(response.model()).isEqualTo("llama3.2");
     }
 
+    @Test
+    void embedsAllTextsInOneCallAndLogsTheCall() {
+        float[] first = {0.1f, 0.2f};
+        float[] second = {0.3f, 0.4f};
+        EmbeddingModel model = embeddingModelAnswering(
+                () -> new EmbeddingResponse(List.of(new Embedding(first, 0), new Embedding(second, 1))));
+
+        LlmEmbeddings embeddings = gateway(model).embed("embedding", List.of("first issue", "second issue"));
+
+        assertThat(embeddingRequests).hasSize(1); // one call for the whole batch
+        assertThat(embeddingRequests.getFirst().getInstructions()).containsExactly("first issue", "second issue");
+        assertThat(embeddings.vectors()).containsExactly(first, second);
+        assertThat(embeddings.model()).isEqualTo("all-MiniLM-L6-v2"); // the model reported none, so the configured one
+        LoggedCall call = loggedCall(embeddings.callId());
+        assertThat(call.purpose()).isEqualTo("embedding");
+        assertThat(call.provider()).isEqualTo("transformers");
+        assertThat(call.model()).isEqualTo("all-MiniLM-L6-v2");
+        assertThat(call.promptVersion()).isNull();
+        assertThat(call.inputTokens()).isZero(); // the in-process ONNX model counts no tokens
+        assertThat(call.outputTokens()).isZero();
+        assertThat(call.costUsd()).isEqualByComparingTo("0");
+        assertThat(call.latencyMs()).isEqualTo(1500);
+        assertThat(call.status()).isEqualTo("OK");
+    }
+
+    @Test
+    void logsTheModelAndTokensAProviderReportsForAnEmbedding() {
+        EmbeddingModel model = embeddingModelAnswering(() -> new EmbeddingResponse(
+                List.of(new Embedding(new float[] {0.5f}, 0)),
+                new EmbeddingResponseMetadata("nomic-embed-text", new DefaultUsage(42, 0))));
+
+        LlmEmbeddings embeddings = gateway(model).embed("embedding", List.of("an issue"));
+
+        assertThat(embeddings.model()).isEqualTo("nomic-embed-text");
+        assertThat(embeddings.inputTokens()).isEqualTo(42);
+        assertThat(loggedCall(embeddings.callId()).inputTokens()).isEqualTo(42);
+    }
+
+    @Test
+    void logsAFailedEmbeddingAndThrows() {
+        EmbeddingModel broken = embeddingModelAnswering(() -> {
+            throw new IllegalStateException("ONNX session failed");
+        });
+
+        LlmException failure =
+                catchThrowableOfType(LlmException.class, () -> gateway(broken).embed("embedding", List.of("x")));
+
+        LoggedCall call = loggedCall(failure.callId());
+        assertThat(call.status()).isEqualTo("ERROR");
+        assertThat(call.error()).isEqualTo("IllegalStateException: ONNX session failed");
+        assertThat(call.model()).isEqualTo("all-MiniLM-L6-v2");
+    }
+
+    @Test
+    void refusesToEmbedOnceTodaysSpendingReachesTheDailyBudget() {
+        saveEarlierCall("2026-11-30T07:00:00Z", "0.60");
+        EmbeddingModel model =
+                embeddingModelAnswering(() -> new EmbeddingResponse(List.of(new Embedding(new float[] {0.5f}, 0))));
+
+        assertThatExceptionOfType(LlmBudgetExceededException.class)
+                .isThrownBy(() -> gateway(modelAnswering(() -> pong(10, 1)), Optional.of(model), withBudget("0.50"))
+                        .embed("embedding", List.of("x")));
+        assertThat(embeddingRequests).isEmpty();
+    }
+
+    @Test
+    void saysWhatToConfigureWhenThereIsNoEmbeddingModel() {
+        // Tests and commands can run with spring.ai.model.embedding=none, so no embedding model exists at all.
+        SpringAiLlmGateway gateway = gateway(modelAnswering(() -> pong(10, 1)), Optional.empty(), LOCAL);
+
+        assertThatExceptionOfType(IllegalStateException.class)
+                .isThrownBy(() -> gateway.embed("embedding", List.of("x")))
+                .withMessageContaining("spring.ai.model.embedding");
+    }
+
     private static LlmProperties withBudget(String dailyBudgetUsd) {
         return new LlmProperties(
                 "anthropic", new BigDecimal("2"), new BigDecimal("10"), null, new BigDecimal(dailyBudgetUsd));
@@ -249,7 +338,38 @@ class SpringAiLlmGatewayTests {
     }
 
     private SpringAiLlmGateway gateway(ChatModel model, LlmProperties properties) {
-        return new SpringAiLlmGateway(model, new LlmCallLog(jdbc), properties, clock, meters);
+        return gateway(model, Optional.empty(), properties);
+    }
+
+    /** A local gateway whose chat model isn't used, with this embedding model. */
+    private SpringAiLlmGateway gateway(EmbeddingModel embeddingModel) {
+        return gateway(modelAnswering(() -> pong(10, 1)), Optional.of(embeddingModel), LOCAL);
+    }
+
+    private SpringAiLlmGateway gateway(
+            ChatModel model, Optional<EmbeddingModel> embeddingModel, LlmProperties properties) {
+        return new SpringAiLlmGateway(
+                model, embeddingModel, new LlmCallLog(jdbc), properties, EMBEDDING, clock, meters);
+    }
+
+    /**
+     * A stubbed embedding model. It records the request, takes 1.5 seconds of test time, then returns or throws
+     * whatever {@code answer} does.
+     */
+    private EmbeddingModel embeddingModelAnswering(Supplier<EmbeddingResponse> answer) {
+        return new EmbeddingModel() {
+            @Override
+            public EmbeddingResponse call(EmbeddingRequest request) {
+                embeddingRequests.add(request);
+                clock.advance(Duration.ofMillis(1500));
+                return answer.get();
+            }
+
+            @Override
+            public float[] embed(Document document) {
+                throw new UnsupportedOperationException("the gateway embeds through call()");
+            }
+        };
     }
 
     /**

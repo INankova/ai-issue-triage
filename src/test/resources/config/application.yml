@@ -1,0 +1,8 @@
+# Test-only settings. Spring Boot reads classpath:/config/application.yml after classpath:/application.yml, so these
+# keys win and everything else stays as in src/main/resources/application.yml.
+spring:
+  ai:
+    model:
+      # No real embedding model in tests: the ONNX model would be downloaded and loaded at startup. Tests stub the
+      # embedding call instead (CLAUDE.md).
+      embedding: none

@@ -3,7 +3,11 @@ package io.github.inankova.triage.triage.internal;
 import static io.github.inankova.triage.issues.Category.BUG;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
 
+import io.github.inankova.triage.llm.LlmEmbeddings;
 import io.github.inankova.triage.llm.LlmException;
 import io.github.inankova.triage.llm.LlmGateway;
 import io.github.inankova.triage.llm.LlmRequest;
@@ -47,6 +51,11 @@ class LlmTriageClassifierTests {
             long callId = requests.size(); // call 1, call 2, ...
             return new LlmResponse(
                     callId, answers.removeFirst(), "llama3.2", 700, 60, BigDecimal.ZERO, Duration.ofSeconds(7));
+        }
+
+        @Override
+        public LlmEmbeddings embed(String purpose, List<String> texts) {
+            throw new UnsupportedOperationException("classification doesn't embed");
         }
     }
 
@@ -94,9 +103,9 @@ class LlmTriageClassifierTests {
 
     @Test
     void letsAFailedModelCallThrough() {
-        LlmGateway down = request -> {
-            throw new LlmException("LLM call #1 failed: Connection refused", 1, new IllegalStateException());
-        };
+        LlmGateway down = mock(LlmGateway.class);
+        given(down.chat(any()))
+                .willThrow(new LlmException("LLM call #1 failed: Connection refused", 1, new IllegalStateException()));
 
         assertThatExceptionOfType(LlmException.class)
                 .isThrownBy(() -> classifier(down).classify("Startup fails", "Stack trace below"));
