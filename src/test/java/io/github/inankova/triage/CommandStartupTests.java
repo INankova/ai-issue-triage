@@ -26,8 +26,9 @@ class CommandStartupTests {
     }
 
     @Test
-    void startsWithoutAWebServerAndWithoutWebSecurity() {
+    void startsWithoutAWebServerWebSecurityOrJobWorkers() {
         assertThat(context).isNotInstanceOf(WebApplicationContext.class);
         assertThat(context.getBeanNamesForType(SecurityFilterChain.class)).isEmpty();
+        assertThat(context.containsBean("jobDispatcher")).isFalse(); // commands run no background jobs (P6.1)
     }
 }

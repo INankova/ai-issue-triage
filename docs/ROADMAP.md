@@ -14,10 +14,10 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 3. LLM classification ⭐ | 9 | 9 | 14–18 h |
 | 4. Review UI | 6 | 6 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 6 | 14–18 h |
-| 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
+| 6. Jobs, webhooks, resilience | 6 | 1 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **51** | **≈ 100–140 h** |
+| **Core total** | **68** | **52** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -555,8 +555,26 @@ Design: [DESIGN §9](DESIGN.md#9-duplicate-detection), [ADR-0003](adr/0003-postg
 
 Design: [DESIGN §11](DESIGN.md#11-background-processing), [ADR-0005](adr/0005-postgres-backed-job-queue.md)
 
-- [ ] **P6.1 Job queue:** a `job` table and workers using `FOR UPDATE SKIP LOCKED`, virtual threads, and a concurrency limit per job type.
+- [x] **P6.1 Job queue:** a `job` table and workers using `FOR UPDATE SKIP LOCKED`, virtual threads, and a concurrency limit per job type.
   *Done when:* a concurrency test (N workers, M jobs) shows each job processed exactly once.
+  *Done 2026-12-04:*
+  - **New `jobs` module.** `V11__create_job.sql` has the columns of DESIGN §7, a unique `idempotency_key` and a partial index on the due `PENDING` jobs.
+  - **`JobStore`:**
+    - `enqueue` (`ON CONFLICT DO NOTHING`, so a key is queued once);
+    - `claim` (a `MATERIALIZED` CTE with `FOR UPDATE SKIP LOCKED`, then `UPDATE … RETURNING`);
+    - `complete` and `fail` (back to `PENDING` with `last_error`, `DEAD` after `max_attempts`).
+  - **`JobDispatcher`:**
+    - claims as many jobs of each type as its `Semaphore` has free slots and runs each on a virtual thread;
+    - `close()` waits for the running jobs.
+  - **Wiring:** `JobConfiguration` polls every second with `@Scheduled`, only in the web application and while `triage.jobs.enabled` is on. It is off in tests and never runs in the command profiles.
+  - **`JobHandler`** (`type`, `concurrency`, `handle`) is the public API. The real handlers come with P6.3; backoff, getting back the jobs of a dead worker, and the admin page with P6.2.
+  - **Tests:**
+    - **`JobDispatcherTests`, the concurrency test:** 4 dispatchers, standing for 4 app instances, against the same PostgreSQL. **200 jobs, each run exactly once**, and the work was shared between the dispatchers.
+      - With `FOR UPDATE SKIP LOCKED` removed, the test fails: some jobs ran twice.
+      - It also checks that one type never runs more than its concurrency (3) at once, and that a failing handler puts its job back with the error.
+    - `JobStoreTests`: one key queued once, only due jobs of one type, the limit with the longest due first, done, and failed → `PENDING` → `DEAD`.
+    - `JobSchedulingTests`: the running app picks up a queued job by itself.
+    - `CommandStartupTests`: no workers without a web server.
 - [ ] **P6.2 Retries and dead jobs:** exponential backoff, the `DEAD` status, and an admin page.
   *Done when:* tests cover retry and dead-lettering.
 - [ ] **P6.3 Pipeline wiring:** upsert → EMBED → CLASSIFY + DUPLICATE_CHECK → DRAFT_REPLY, with idempotency keys.

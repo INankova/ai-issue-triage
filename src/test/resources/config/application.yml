@@ -6,3 +6,9 @@ spring:
       # No real embedding model in tests: the ONNX model would be downloaded and loaded at startup. Tests stub the
       # embedding call instead (CLAUDE.md).
       embedding: none
+
+triage:
+  jobs:
+    # No background workers in tests: a worker in a cached test context would pick up jobs another test queued. The
+    # tests of the jobs module run the workers themselves.
+    enabled: false
