@@ -43,6 +43,13 @@
 
     <section th:replace="~{issues/review :: panel}"></section>
 
+    <!-- htmx loads the similar-issues panel once the page is shown and swaps it in here (P5.3). -->
+    <section id="similar" class="card similar" hx-trigger="load" hx-swap="outerHTML"
+             th:hx-get="@{/issues/{n}/similar(n=${issue.number()})}">
+        <h2>Similar earlier issues</h2>
+        <p class="muted">Searching… <a th:href="@{/issues/{n}/similar(n=${issue.number()})}">Show them</a></p>
+    </section>
+
     <section th:if="${issue.results().size() > 1}">
         <h2>Earlier classifications</h2>
         <table>

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<!--
+  The "Similar earlier issues" panel (ROADMAP P5.3). SimilarIssuesController returns only this fragment; on the issue
+  page htmx swaps it in place of the placeholder. Titles are issue text, so th:text escapes them. The links go to
+  GitHub, because a similar issue may never have been classified and so has no page here.
+-->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<section th:fragment="panel" id="similar" class="card similar">
+    <h2>Similar earlier issues</h2>
+    <p th:if="${similar.empty}" class="empty">
+        No similar earlier issues. The issue may have no embedding yet, or nothing came before it.
+    </p>
+    <ol th:unless="${similar.empty}">
+        <li th:each="issue : ${similar}">
+            <span class="similarity" th:text="${#numbers.formatDecimal(issue.similarity(), 1, 2, 'POINT')}"
+                  title="Cosine similarity of the two embeddings: 1 is the same direction">0.91</span>
+            <a th:href="${issue.htmlUrl()}" rel="noopener">
+                <span class="muted" th:text="'#' + ${issue.number()}">#101</span>
+                <span th:text="${issue.title()}">Port setting ignored</span>
+            </a>
+            <span class="muted when"
+                  th:text="${#strings.toLowerCase(issue.state())} + ', opened ' + ${@formats.utc(issue.createdAt())}">
+                closed, opened 2024-01-10 08:00 UTC
+            </span>
+        </li>
+    </ol>
+</section>
+</body>
+</html>
