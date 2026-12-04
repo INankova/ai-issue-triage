@@ -56,6 +56,23 @@ public final class DatasetFiles {
         return rows;
     }
 
+    /** Reads the duplicate pairs written by {@link #write}, {@code duplicates.csv}, in file order (P5.4). */
+    public static List<DuplicatePair> readDuplicates(Path csv) throws IOException {
+        List<String> lines = Files.readAllLines(csv);
+        String header = DUPLICATES_HEADER.strip();
+        if (lines.isEmpty() || !lines.getFirst().equals(header)) {
+            throw new IllegalArgumentException(
+                    csv + " is not a list of duplicate pairs: its first line should be " + header);
+        }
+        List<DuplicatePair> pairs = new ArrayList<>();
+        for (String line : lines.subList(1, lines.size())) {
+            String[] fields = line.split(",");
+            pairs.add(new DuplicatePair(
+                    Integer.parseInt(fields[0]), Integer.parseInt(fields[1]), DuplicateRule.valueOf(fields[2])));
+        }
+        return pairs;
+    }
+
     private static String splitCsv(List<LabelledIssue> issues) {
         StringBuilder csv = new StringBuilder(SPLIT_HEADER);
         for (LabelledIssue issue : issues) {

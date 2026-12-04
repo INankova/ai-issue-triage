@@ -1,0 +1,6 @@
+# The "eval-retrieval" profile measures how well an embedding model finds duplicates' originals (ROADMAP P5.4,
+# RetrievalEvalCommand).
+spring:
+  main:
+    # No web server: the app evaluates, writes the report, then exits.
+    web-application-type: none

@@ -250,6 +250,23 @@ Add one row per meaningful run. Never delete rows; bad results are part of the s
 | 2026-11-30 | classification-v1-dev | LLM | llama3.2:1b | v1 + schema | 0.113 | 0% | 2% → 0% | $0 | 6.0 s | P3.7. Accuracy 21.0%: calls 172 of 200 issues a BUG. 15 calls timed out while the laptop slept, so latency is not comparable; even all 15 right would leave it far behind 3B. 1.5 GB in memory. [Summary](eval-results/2026-11-30-LLM-v1-schema-llama3.2-1b-classification-v1-dev.md) |
 | 2026-12-01 | classification-v1-dev | LLM | llama3.1:8b | v1 + schema | 0.455 | 0% | 0% → 0% | $0 | 14.7 s | P3.7. Accuracy 51.5%, below 3B's 57.0%. Better at ENHANCEMENT (recall 0.95) and DOCUMENTATION precision (0.93), worse at QUESTION (recall 0.23); INVALID still 0. Even more confident: 66% of answers say 1.0, right 67% of the time. p95 31.7 s, 5.6 GB in memory. [Summary](eval-results/2026-12-01-LLM-v1-schema-llama3.1-8b-classification-v1-dev.md) |
 
+**Retrieval (duplicates v1, P5.4).** The `eval-retrieval` command ranks each duplicate's original among the issues created before it. It uses an exact cosine search over all 20,000 stored issues, with the same `EmbeddingText` preprocessing for every model:
+
+```powershell
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval-retrieval"
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval-retrieval,local" "-Dspring-boot.run.arguments=--spring.ai.model.embedding=ollama --spring.ai.ollama.embedding.model=nomic-embed-text --triage.llm.embedding.provider=ollama --triage.llm.embedding.model=nomic-embed-text --retrieval.prefixes=nomic"
+```
+
+| Date | Model | Prefixes | recall@1 | recall@5 | recall@10 | MRR | Embedding speed | Notes |
+|---|---|---|---|---|---|---|---|---|
+| 2026-12-04 | all-MiniLM-L6-v2 (ONNX, 384) | none | 0.414 | 0.582 | 0.656 | 0.489 | 46 texts/s | 273 pairs among 20,000 issues. `MAINTAINER_REFERENCE` pairs are easier (recall@10 0.700) than `DUPLICATE_OF` (0.634). **Kept as the default** ([ADR-0011](adr/0011-embedding-model.md)). [Summary](eval-results/2026-12-04-retrieval-all-MiniLM-L6-v2-duplicates-v1.md) |
+| 2026-12-04 | nomic-embed-text (Ollama, 768) | `search_query: ` / `search_document: ` | 0.443 | **0.659** | **0.707** | **0.531** | 5.9 texts/s | Better at top 5 (37 pairs only nomic found against 16 only ONNX, McNemar p ≈ 0.004) and top 10 (p ≈ 0.035), not at top 1. 20,273 texts in 58 min. [Summary](eval-results/2026-12-04-retrieval-nomic-embed-text-duplicates-v1.md) |
+
+**What the retrieval eval says (P5.4):**
+- **A third of originals are out of reach of either model's top 10.** For 65 of 273 pairs neither model found the original in its top 10. Many such originals describe the same root cause in very different words, which is what the LLM judge can't fix either: it only sees the candidates it is given.
+- **ONNX's top 10 matches nomic's top 5** (0.656 and 0.659), so the judge (P5.5) reads 10 candidates and the faster, in-process model stays.
+- These numbers come from an exact search; the HNSW index with iterative scanning returned the exact result on the checks in P5.3.
+
 **What the baselines say (P2.6):**
 - **The floor is very low.** On balanced dev, B0 scores macro-F1 0.067. B1's simple rules already reach 0.358 on dev and 0.302 on test. The LLM has to clearly beat 0.30 on test to be worth anything.
 - **DOCUMENTATION has clear words** ("docs", "typo", "reference guide"). The other categories don't. Most questions mention an exception or an error and look like bugs: dev has 14 QUESTION issues called BUG. That is the confusion an LLM should fix.
