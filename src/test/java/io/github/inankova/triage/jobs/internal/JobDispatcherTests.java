@@ -8,6 +8,7 @@ import io.github.inankova.triage.jobs.JobHandler;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +17,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,13 +28,18 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Workers running jobs on virtual threads against the real database (ROADMAP P6.1). No test transaction: the workers'
- * threads must see the enqueued jobs, so every statement commits, and the table is emptied after each test.
+ * Workers running jobs on virtual threads against the real database (ROADMAP P6.1 and P6.2). No test transaction: the
+ * workers' threads must see the enqueued jobs, so every statement commits, and the table is emptied after each test.
  */
 @DataJpaTest
 @Import(TestcontainersConfiguration.class)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class JobDispatcherTests {
+
+    private static final Instant T0 = Instant.parse("2026-12-04T09:00:00Z");
+
+    /** Jitter at its lowest: half of each wait, so 15 s after the first failed try and 30 s after the second. */
+    private static final Backoff BACKOFF = new Backoff(() -> 0.0);
 
     private final JdbcClient jdbc;
 
@@ -59,7 +66,7 @@ class JobDispatcherTests {
         CountingHandler handler = new CountingHandler("EMBED", 3, runs, Duration.ofMillis(5));
         List<JobDispatcher> workers = new ArrayList<>();
         for (int w = 1; w <= 4; w++) {
-            workers.add(new JobDispatcher(store, List.of(handler), Clock.systemUTC(), "worker-" + w));
+            workers.add(new JobDispatcher(store, List.of(handler), BACKOFF, Clock.systemUTC(), "worker-" + w));
         }
 
         try (ExecutorService pollers = Executors.newFixedThreadPool(workers.size())) {
@@ -89,7 +96,7 @@ class JobDispatcherTests {
         }
         Map<Long, AtomicInteger> runs = new ConcurrentHashMap<>();
         CountingHandler handler = new CountingHandler("CLASSIFY", 3, runs, Duration.ofMillis(30));
-        JobDispatcher worker = new JobDispatcher(store, List.of(handler), Clock.systemUTC(), "worker-1");
+        JobDispatcher worker = new JobDispatcher(store, List.of(handler), BACKOFF, Clock.systemUTC(), "worker-1");
 
         pollUntil(worker, () -> doneJobs() == 30);
         worker.close();
@@ -99,33 +106,72 @@ class JobDispatcherTests {
     }
 
     @Test
-    void putsAJobBackWhenItsHandlerFails() throws Exception {
-        store.enqueue("EMBED", "{}", "embed:1", Instant.now());
-        JobHandler failing = new JobHandler() {
-            @Override
-            public String type() {
-                return "EMBED";
-            }
+    void triesAFailedJobAgainAfterItsBackoffUntilItWorks() {
+        TestClock clock = new TestClock(T0);
+        store.enqueue("EMBED", "{}", "embed:1", T0);
+        FlakyHandler handler = new FlakyHandler(2); // fails twice, then works
 
-            @Override
-            public void handle(Job job) {
-                throw new IllegalStateException("Ollama is down");
-            }
-        };
-        JobDispatcher worker = new JobDispatcher(store, List.of(failing), Clock.systemUTC(), "worker-1");
+        runDueJobs(handler, clock); // try 1 fails
+        assertThat(row()).isEqualTo(new Row("PENDING", 1, T0.plusSeconds(15), "IllegalStateException: Ollama is down"));
 
-        worker.poll();
-        worker.close(); // waits for the running job
+        runDueJobs(handler, clock); // too early: it waits for its next try
+        assertThat(handler.calls).hasValue(1);
 
-        assertThat(jdbc.sql("SELECT status || ' ' || last_error FROM job")
-                        .query(String.class)
-                        .single())
-                .isEqualTo("PENDING IllegalStateException: Ollama is down");
+        clock.advance(Duration.ofSeconds(15));
+        runDueJobs(handler, clock); // try 2 fails, and the wait doubles
+        assertThat(row().runAfter()).isEqualTo(T0.plusSeconds(15 + 30));
+
+        clock.advance(Duration.ofSeconds(30));
+        runDueJobs(handler, clock); // try 3 works
+
+        assertThat(row().status()).isEqualTo("DONE");
+        assertThat(row().attempts()).isEqualTo(3);
+    }
+
+    @Test
+    void marksAJobDeadWhenItsLastTryFails() {
+        TestClock clock = new TestClock(T0);
+        store.enqueue("EMBED", "{}", "embed:1", T0, 2);
+        FlakyHandler handler = new FlakyHandler(Integer.MAX_VALUE); // never works
+
+        runDueJobs(handler, clock);
+        clock.advance(Duration.ofHours(1));
+        runDueJobs(handler, clock); // the second and last try
+        assertThat(row().status()).isEqualTo("DEAD");
+        assertThat(row().lastError()).isEqualTo("IllegalStateException: Ollama is down");
+
+        clock.advance(Duration.ofDays(1));
+        runDueJobs(handler, clock);
+
+        assertThat(handler.calls).hasValue(2); // nobody ran it again
+    }
+
+    @Test
+    void takesBackAJobWhoseWorkerStoppedAnswering() {
+        store.enqueue("EMBED", "{}", "embed:1", T0);
+        store.claim("EMBED", 1, "a-worker-that-stopped", T0);
+        TestClock clock = new TestClock(T0.plus(Duration.ofMinutes(9)));
+        JobDispatcher worker = new JobDispatcher(store, List.of(), BACKOFF, clock, "worker-1");
+
+        worker.recoverStale();
+        assertThat(row().status()).isEqualTo("RUNNING"); // 9 minutes: maybe still working
+
+        clock.advance(Duration.ofMinutes(2));
+        worker.recoverStale();
+        worker.close();
+
+        assertThat(row().status()).isEqualTo("PENDING"); // 11 minutes: taken back, and due again at once
+    }
+
+    /** One poll, as the scheduler would make it, and then a wait until the jobs it started have finished. */
+    private void runDueJobs(JobHandler handler, Clock clock) {
+        try (JobDispatcher worker = new JobDispatcher(store, List.of(handler), BACKOFF, clock, "worker-1")) {
+            worker.poll();
+        } // close() waits for the jobs the poll started, their outcome recorded
     }
 
     /** Polls until the condition holds, as the scheduler would, with a time limit. */
-    private static void pollUntil(JobDispatcher worker, java.util.function.BooleanSupplier done)
-            throws InterruptedException {
+    private static void pollUntil(JobDispatcher worker, BooleanSupplier done) throws InterruptedException {
         long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
         while (!done.getAsBoolean()) {
             if (System.nanoTime() > deadline) {
@@ -146,6 +192,43 @@ class JobDispatcherTests {
         return jdbc.sql("SELECT DISTINCT locked_by FROM job")
                 .query(String.class)
                 .list();
+    }
+
+    /** The one job of a test, as far as these tests look at it. */
+    private record Row(String status, int attempts, Instant runAfter, String lastError) {}
+
+    private Row row() {
+        return jdbc.sql("SELECT status, attempts, run_after, last_error FROM job")
+                .query((rs, n) -> new Row(
+                        rs.getString("status"),
+                        rs.getInt("attempts"),
+                        rs.getObject("run_after", OffsetDateTime.class).toInstant(),
+                        rs.getString("last_error")))
+                .single();
+    }
+
+    /** Fails its first {@code failures} calls as if Ollama were down, then works. */
+    private static final class FlakyHandler implements JobHandler {
+
+        private final int failures;
+
+        private final AtomicInteger calls = new AtomicInteger();
+
+        FlakyHandler(int failures) {
+            this.failures = failures;
+        }
+
+        @Override
+        public String type() {
+            return "EMBED";
+        }
+
+        @Override
+        public void handle(Job job) {
+            if (calls.incrementAndGet() <= failures) {
+                throw new IllegalStateException("Ollama is down");
+            }
+        }
     }
 
     /** Counts each job it runs and the most it ran at the same time; takes {@code work} per job. */

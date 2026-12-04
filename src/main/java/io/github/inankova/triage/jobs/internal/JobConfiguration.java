@@ -25,6 +25,6 @@ class JobConfiguration {
         // Spring passes every JobHandler bean of every module; an empty list while there are none.
         // The worker id is the JVM's name, such as "12345@my-laptop": which process claimed a job.
         String workerId = ManagementFactory.getRuntimeMXBean().getName();
-        return new JobDispatcher(store, handlers, clock, workerId);
+        return new JobDispatcher(store, handlers, Backoff.withRandomJitter(), clock, workerId);
     }
 }
