@@ -14,6 +14,12 @@ spring:
       # Which embedding model Spring AI sets up (P5.1): the in-process ONNX all-MiniLM-L6-v2, free and local
       # (DESIGN §9). Without this, both the Ollama and the Transformers starters would start one.
       embedding: transformers
+    embedding:
+      transformer:
+        cache:
+          # A fixed folder for the downloaded model.onnx (about 90 MB). Without it Spring AI makes a new temp folder on
+          # every start and downloads the model again (P5.2).
+          directory: ${user.home}/.cache/spring-ai-onnx
     retry:
       # One attempt only: the llm gateway decides about retries (P3.3), and a hidden retry loop would make a stopped
       # Ollama look like a slow one.

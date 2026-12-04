@@ -1,0 +1,5 @@
+# The "embed" profile embeds every stored issue that needs it (ROADMAP P5.2, EmbedCommand).
+spring:
+  main:
+    # No web server: the app embeds, then exits.
+    web-application-type: none

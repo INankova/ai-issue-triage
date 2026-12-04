@@ -284,6 +284,12 @@ The design is two-stage: cheap retrieval first, an expensive judgement only on a
    - `spring.ai.model.embedding: transformers` picks the ONNX model. Spring AI downloads `model.onnx` (about 90 MB) on the first start and caches it.
    - Every embedding call goes through `LlmGateway.embed`, one call per batch, and is logged in `llm_call` (purpose `embedding`, provider `transformers`, $0) under the same daily budget.
    - Tests set `spring.ai.model.embedding: none` in `src/test/resources/config/application.yml` and stub the model, so nothing is downloaded during `verify`.
+
+   **Found in P5.2:** two things the first real run showed.
+   - **PyTorch natives.** Spring AI Transformers runs the model on ONNX Runtime, but pools the token vectors with DJL's NDArray, which loads the PyTorch engine. On the first embedding call DJL downloads the PyTorch CPU libraries (about 72 MB compressed, about 250 MB in `~/.djl.ai`), once per machine.
+   - **Cache folder.** By default Spring AI caches `model.onnx` in a new temp folder on every start, so it would download the model again each time. `spring.ai.embedding.transformer.cache.directory` now points at `~/.cache/spring-ai-onnx`.
+
+   **The backfill (P5.2):** the `embed` command embedded all 20,000 stored issues in 6 min 51 s (48.6 issues/s), in batches of 32, on a laptop CPU. That is 625 logged calls, 5 min 39 s of it inside the model, with no failures. It embeds only issues without an embedding or with a changed content hash, so a stopped run continues where it stopped.
 3. **Search:** a pgvector HNSW index with cosine distance, queried with `ORDER BY embedding <=> :query LIMIT :k`. Only issues created *before* the query issue are searched, excluding the issue itself.
 4. **Judge:** the LLM sees the new issue and the top-k candidates (k ≈ 5) and returns `{duplicateOf, confidence, rationale}`. The result is validated: `duplicateOf` must be one of the candidates or null.
 5. **Metrics:** retrieval recall@k and MRR, then precision and recall of the final duplicate decisions.

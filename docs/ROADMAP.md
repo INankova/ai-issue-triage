@@ -13,11 +13,11 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 2. Ground truth and eval dataset | 6 | 6 | 10–14 h |
 | 3. LLM classification ⭐ | 9 | 9 | 14–18 h |
 | 4. Review UI | 6 | 6 | 10–14 h |
-| 5. Embeddings and duplicates | 6 | 1 | 14–18 h |
+| 5. Embeddings and duplicates | 6 | 2 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **46** | **≈ 100–140 h** |
+| **Core total** | **68** | **47** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -451,8 +451,25 @@ Design: [DESIGN §9](DESIGN.md#9-duplicate-detection), [ADR-0003](adr/0003-postg
     - `IssueEmbeddingStoreTests` (Testcontainers): round trip, replacement, wrong size, and the HNSW index in `pg_indexes`.
     - `IssueEmbedderTests`: one stubbed gateway call, vectors and hashes stored, and no call for no issues.
   - **Not run yet:** the real ONNX model. The backfill (P5.2) is its first real use.
-- [ ] **P5.2 Backfill job:** embed all imported issues in batches.
-  *Done when:* every issue has an embedding and the duration is recorded.
+- [x] **P5.2 Backfill job:** embed all imported issues in batches.
+  *Done 2026-12-04:*
+  - **`embed` profile (`EmbedCommand`):**
+    - it compares every issue's content hash (`IssueRepository.findContentHashes`, a record projection that doesn't load the text) with the hashes of the stored embeddings;
+    - it embeds what is missing or stale through `IssueEmbedder`, `--batch-size` issues per call (default 32), lowest id first;
+    - it logs progress every 20 batches, and at the end the total, the duration and the rate;
+    - it works out the backlog each time it starts, so a stopped run continues where it stopped.
+  - **Recorded run:** all 20,000 stored issues embedded in **6 min 51 s (48.6 issues/s)** on a laptop CPU.
+    - That is 625 calls in `llm_call` (5 min 39 s of model time) with 0 failures.
+    - Afterwards 20,000 of 20,000 issues have an embedding from their current text.
+  - **Found on the first real run:**
+    - **PyTorch natives:** Spring AI Transformers pools vectors with DJL, which downloads the PyTorch CPU libraries once (about 72 MB compressed);
+    - **cache folder:** Spring AI cached `model.onnx` in a new temp folder on every start, so `spring.ai.embedding.transformer.cache.directory` now points at `~/.cache/spring-ai-onnx`.
+
+    Both are in DESIGN §9.
+  - **Tests:**
+    - `EmbeddingBacklogTests`: missing, up to date, edited.
+    - `EmbedCommandTests` (Testcontainers): batches by id, only missing or stale issues, nothing to do, and a bad batch size.
+    - `IssueEmbeddingStoreTests`: `contentHashes`.
 - [ ] **P5.3 Similar-issues search:** a `JdbcClient` query using `<=>`, restricted to earlier issues and excluding the issue itself, plus an endpoint and a "Similar issues" panel.
   *Done when:* an integration test with known vectors returns the expected order.
 - [ ] **P5.4 Retrieval eval and embedding model comparison:** recall@k and MRR on the duplicate pairs, comparing ONNX with Ollama `nomic-embed-text` (both free). Record the choice in an ADR.

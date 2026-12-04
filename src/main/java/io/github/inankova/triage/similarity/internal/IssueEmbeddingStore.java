@@ -2,6 +2,8 @@ package io.github.inankova.triage.similarity.internal;
 
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.StringJoiner;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -45,6 +47,15 @@ class IssueEmbeddingStore {
                 .param("embedding", toText(vector))
                 .param("createdAt", createdAt.atOffset(ZoneOffset.UTC))
                 .update();
+    }
+
+    /** The content hash each stored embedding was made from, by issue id (P5.2). */
+    Map<Long, String> contentHashes() {
+        Map<Long, String> hashes = new HashMap<>();
+        jdbc.sql("SELECT issue_id, content_hash FROM issue_embedding").query(rs -> {
+            hashes.put(rs.getLong("issue_id"), rs.getString("content_hash"));
+        });
+        return hashes;
     }
 
     Optional<StoredEmbedding> find(long issueId) {
