@@ -20,6 +20,7 @@ import io.github.inankova.triage.review.ReviewAgreement;
 import io.github.inankova.triage.review.ReviewDecision;
 import io.github.inankova.triage.review.ReviewQueue;
 import io.github.inankova.triage.review.Reviews;
+import io.github.inankova.triage.similarity.SimilarIssues;
 import io.github.inankova.triage.triage.TriageFilter;
 import io.github.inankova.triage.triage.TriageResults;
 import io.github.inankova.triage.triage.TriageStatus;
@@ -51,7 +52,8 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
             ReviewController.class,
             QueueController.class,
             DashboardController.class,
-            LoginController.class
+            LoginController.class,
+            SimilarIssuesController.class
         })
 @Import({ViewFormats.class, SecurityConfiguration.class})
 @TestPropertySource(
@@ -79,6 +81,9 @@ class SecurityTests {
     @MockitoBean
     private LlmUsage llmUsage;
 
+    @MockitoBean
+    private SimilarIssues similarIssues; // answers an empty list, which the panel shows as "nothing similar"
+
     SecurityTests(@Autowired MockMvcTester mvc) {
         this.mvc = mvc;
     }
@@ -97,7 +102,14 @@ class SecurityTests {
     @Test
     void anyoneCanReadEveryPage() {
         for (String page : List.of(
-                "/issues", "/issues/102", "/queue", "/dashboard", "/login", "/css/app.css", "/js/htmx.min.js")) {
+                "/issues",
+                "/issues/102",
+                "/issues/102/similar",
+                "/queue",
+                "/dashboard",
+                "/login",
+                "/css/app.css",
+                "/js/htmx.min.js")) {
             assertThat(mvc.get().uri(page).exchange()).as(page).hasStatusOk();
         }
     }

@@ -13,11 +13,11 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 2. Ground truth and eval dataset | 6 | 6 | 10–14 h |
 | 3. LLM classification ⭐ | 9 | 9 | 14–18 h |
 | 4. Review UI | 6 | 6 | 10–14 h |
-| 5. Embeddings and duplicates | 6 | 2 | 14–18 h |
+| 5. Embeddings and duplicates | 6 | 3 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **47** | **≈ 100–140 h** |
+| **Core total** | **68** | **48** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -470,8 +470,23 @@ Design: [DESIGN §9](DESIGN.md#9-duplicate-detection), [ADR-0003](adr/0003-postg
     - `EmbeddingBacklogTests`: missing, up to date, edited.
     - `EmbedCommandTests` (Testcontainers): batches by id, only missing or stale issues, nothing to do, and a bad batch size.
     - `IssueEmbeddingStoreTests`: `contentHashes`.
-- [ ] **P5.3 Similar-issues search:** a `JdbcClient` query using `<=>`, restricted to earlier issues and excluding the issue itself, plus an endpoint and a "Similar issues" panel.
-  *Done when:* an integration test with known vectors returns the expected order.
+- [x] **P5.3 Similar-issues search:** a `JdbcClient` query using `<=>`, restricted to earlier issues and excluding the issue itself, plus an endpoint and a "Similar issues" panel.
+  *Done 2026-12-04:*
+  - **`SimilarIssues.findSimilar(repo, number, limit)`** (`SimilarIssueSearch`): one `JdbcClient` query with `<=>` in a `LATERAL` subquery.
+    - It searches only issues created before the query issue and never the issue itself, and returns `1 - distance` as the similarity.
+    - It joins the `issue` table on purpose, so the date filter sits in the same query as the vector search (DESIGN §9).
+  - **Found on the real data:**
+    - with the HNSW index, the "earlier" filter runs on each round of 40 candidates, and without iterative scanning #30001 got 1 result instead of 5;
+    - the query now runs in a read-only transaction with `SET LOCAL hnsw.iterative_scan = strict_order` (pgvector 0.8.7), and matches an exact search without the index.
+  - **Web:** `GET /issues/{number}/similar` (`SimilarIssuesController`) returns the "Similar earlier issues" panel with the 5 nearest: similarity, number and title linked to GitHub, state and date. Titles are escaped. The issue page loads the panel with htmx (`hx-trigger="load"`), so the page doesn't wait for the search; without JavaScript there is a link.
+  - **Tests:**
+    - `SimilarIssueSearchTests` (Testcontainers, known vectors): the order with similarities 0.995 / 0.707 / 0, a newer identical issue left out, the issue itself left out, an issue without an embedding, the limit, and the oldest issue.
+    - `SimilarIssueSearchIndexTests`: 50 newer issues nearer than 3 earlier ones, with the index forced. It fails without iterative scanning.
+    - `SimilarIssuesControllerTests`: order, escaping, GitHub links, empty state.
+    - The detail page's `hx-get`; the endpoint is in `SecurityTests`.
+  - **Checked in the browser with the 20,000 real embeddings:**
+    - the panel on #43585 loaded with 5 earlier issues, and #30001 gets the same 5 as an exact search;
+    - first look at four known duplicate pairs: the original was ranked first for #40579, #41288 and #50904. For #40089 it wasn't in the top 5, but #40084, another duplicate of the same original, was second. P5.4 measures this properly.
 - [ ] **P5.4 Retrieval eval and embedding model comparison:** recall@k and MRR on the duplicate pairs, comparing ONNX with Ollama `nomic-embed-text` (both free). Record the choice in an ADR.
   *Done when:* the comparison and the ADR are committed.
 - [ ] **P5.5 Duplicate judge:** an LLM judge over the top-k candidates with a validated verdict, stored in `duplicate_candidate`.

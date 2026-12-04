@@ -107,7 +107,10 @@ class IssuesControllerTests {
                 .contains("Wrong default in the docs")
                 .contains("The docs describe the wrong default.")
                 .contains("llama3.2")
-                .contains("https://github.com/spring-projects/spring-boot/issues/102");
+                .contains("https://github.com/spring-projects/spring-boot/issues/102")
+                // the similar-issues panel loads separately, with htmx, so the page doesn't wait for the search (P5.3)
+                .contains("hx-get=\"/issues/102/similar\"")
+                .contains("hx-trigger=\"load\"");
     }
 
     @Test

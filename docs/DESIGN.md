@@ -291,6 +291,12 @@ The design is two-stage: cheap retrieval first, an expensive judgement only on a
 
    **The backfill (P5.2):** the `embed` command embedded all 20,000 stored issues in 6 min 51 s (48.6 issues/s), in batches of 32, on a laptop CPU. That is 625 logged calls, 5 min 39 s of it inside the model, with no failures. It embeds only issues without an embedding or with a changed content hash, so a stopped run continues where it stopped.
 3. **Search:** a pgvector HNSW index with cosine distance, queried with `ORDER BY embedding <=> :query LIMIT :k`. Only issues created *before* the query issue are searched, excluding the issue itself.
+
+   **Built in P5.3 (`SimilarIssueSearch`):**
+   - **One query.** It uses a `LATERAL` subquery (the nearest earlier issues) for the issue we search from, and returns `1 - distance` as the similarity.
+   - **It joins the `issue` table**, which belongs to the issues module. That is on purpose: the "created before" filter must sit in the same query as the vector search.
+   - **Iterative index scan.** The HNSW index hands out candidates in rounds of 40 (`hnsw.ef_search`), and the filter runs on each round. Without iterative scanning, an early issue whose nearest neighbours are mostly newer lost results: #30001 got 1 instead of 5. The query therefore runs in a read-only transaction with `SET LOCAL hnsw.iterative_scan = strict_order` (pgvector 0.8), and the result then matches an exact search without the index. A test that forces the index (`enable_seqscan = off`), with 50 newer issues nearer than the earlier ones, fails without the setting.
+   - **On the page.** `GET /issues/{number}/similar` returns the panel with the 5 nearest earlier issues, linked to GitHub. The issue page loads it with htmx once the page is shown.
 4. **Judge:** the LLM sees the new issue and the top-k candidates (k ≈ 5) and returns `{duplicateOf, confidence, rationale}`. The result is validated: `duplicateOf` must be one of the candidates or null.
 5. **Metrics:** retrieval recall@k and MRR, then precision and recall of the final duplicate decisions.
 
