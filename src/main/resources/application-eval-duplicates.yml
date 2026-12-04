@@ -1,0 +1,6 @@
+# The "eval-duplicates" profile measures the duplicate judge (ROADMAP P5.5, DuplicateEvalCommand). It calls the chat
+# model, so add the provider profile: eval-duplicates,local.
+spring:
+  main:
+    # No web server: the app evaluates, writes the report, then exits.
+    web-application-type: none
