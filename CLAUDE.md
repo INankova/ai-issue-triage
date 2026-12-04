@@ -39,7 +39,7 @@ Fill these in as they become available.
 |---|---|
 | Build and test | `.\mvnw.cmd verify` |
 | Run locally | `.\mvnw.cmd spring-boot:run` (starts `compose.yaml` automatically; read-only unless `TRIAGE_REVIEWER_PASSWORD` is set) |
-| Import issues (real GitHub calls, needs `GITHUB_TOKEN`; the dataset in `docs/DATA.md` uses 20000) | `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=import" "-Dspring-boot.run.arguments=--limit=20000"` |
+| Import issues (real GitHub calls, needs `GITHUB_TOKEN`; the dataset in `docs/DATA.md` uses 20000; new or edited issues queue pipeline jobs, which the running app then works through with Ollama) | `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=import" "-Dspring-boot.run.arguments=--limit=20000"` |
 | Build the frozen eval datasets (needs the import) | `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=datasets"` |
 | Format (palantir-java-format; `verify` fails on unformatted code) | `.\mvnw.cmd spotless:apply` |
 | Coverage report | `.\mvnw.cmd verify`, then open `target/site/jacoco/index.html` |

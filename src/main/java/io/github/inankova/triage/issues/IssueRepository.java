@@ -13,6 +13,9 @@ import org.springframework.data.repository.Repository;
  */
 public interface IssueRepository extends Repository<Issue, Long> {
 
+    /** Finds an issue by its id in this database, such as the one in a job's payload (P6.3). */
+    Optional<Issue> findById(Long id);
+
     /** Finds an issue by its repository and number, such as {@code spring-projects/spring-boot} #101. */
     Optional<Issue> findByRepoAndNumber(String repo, int number);
 

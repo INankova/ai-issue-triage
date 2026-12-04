@@ -134,10 +134,12 @@ sequenceDiagram
     participant R as replies
     participant Q as review queue
     G->>I: issue (import or webhook)
-    I->>I: upsert by github_id, compute content_hash
-    I->>J: enqueue EMBED (same transaction)
+    I->>I: upsert by github_id, compare content_hash
+    Note over I,T: only for new text: IssueTextChanged, in the upsert's transaction
+    S->>J: enqueue EMBED (every issue)
+    T->>J: enqueue CLASSIFY (open issues)
     J->>S: embed title + body
-    S->>J: enqueue CLASSIFY, DUPLICATE_CHECK
+    S->>J: enqueue DUPLICATE_CHECK (open issues)
     J->>T: classify → validate → route
     J->>S: top-k neighbours → LLM judge
     T-->>J: QUESTION / needsInfo / duplicate → enqueue DRAFT_REPLY
@@ -146,6 +148,16 @@ sequenceDiagram
     S->>Q: duplicate candidates
     R->>Q: reply drafts (always reviewed)
 ```
+
+**As built (P6.3):**
+
+- **Only new text starts the pipeline.** `IssueWriter.upsert` (issues module) compares the stored content hash with the new one in the same statement. A new issue or a changed title or body publishes the domain event `IssueTextChanged`; a resync that only changes labels, state or comments queues nothing, so importing the same data twice costs no model calls.
+- **The modules queue their own work.** `similarity` and `triage` listen for the event, and `ingestion` and `issues` know nothing about jobs. The listeners run synchronously in the upsert's transaction, so a job is stored exactly when the issue is (§11).
+  - `EMBED` for every issue, closed ones too: they are what the similar-issues search and the duplicate check look through.
+  - `CLASSIFY` for open issues only. A closed issue's labels are the maintainers' answer already.
+  - `DUPLICATE_CHECK` for an open issue, queued by the `EMBED` handler once the vector is stored, because the check searches with it.
+- **`CLASSIFY` doesn't wait for `EMBED`**, unlike the first version of this diagram: the classifier reads only the issue's text, so the two run side by side, each with its own concurrency limit. If the app ever classifies with few-shot examples from the embedding search (prompt v4, P5.6), `CLASSIFY` must move behind `EMBED`.
+- `DRAFT_REPLY` comes with P7.2.
 
 ## 7. Data model
 
@@ -349,7 +361,17 @@ The design is two-stage: cheap retrieval first, an expensive judgement only on a
     - each app instance has one `JobDispatcher`, which polls every second and runs each job on its own virtual thread;
     - a `Semaphore` per type limits the jobs running at once, per instance, not across instances;
     - only the web application runs workers (`triage.jobs.enabled`); the command profiles and the tests don't.
-  - **Handlers:** a module adds a `JobHandler` bean with its `type()`, its `concurrency()` and `handle(job)`. The first ones come with P6.3.
+  - **Handlers:** a module adds a `JobHandler` bean with its `type()`, its `concurrency()` and `handle(job)`, and queues its jobs through `JobQueue.enqueue(type, payload, key)`. The pipeline's handlers (P6.3, §6.3):
+
+    | Type | Queued by | Idempotency key | Safe to run again because |
+    |---|---|---|---|
+    | `EMBED` | `IssueTextChanged`, every issue | `embed:{id}:{hash}` | a stored vector from the current text skips the model |
+    | `CLASSIFY` | `IssueTextChanged`, open issues | `classify:{id}:{hash}:{promptVersion}` | `IssueTriage` reuses a valid result for the same text (P3.8) |
+    | `DUPLICATE_CHECK` | the `EMBED` handler, open issues | `duplicate-check:{id}:{hash}:{promptVersion}` | a second run stores a second verdict; the review page should show the newest |
+
+    - The payload is `{"issueId":N}`. The handler reads the issue's current text when it runs, so a job queued for older text works on the newest; the job for the newest text then finds the work done.
+    - The prompt version is part of the key: the same text under a new prompt is new work.
+    - Each type runs one job at a time per instance, the `JobHandler` default: the local model answers one request at a time anyway.
   - **At least once:** in the concurrency test every job runs exactly once, but a worker that stops after the work and before `DONE` means the job runs again. That is why handlers must be idempotent.
   - **Admin page `/admin/jobs` (P6.2):**
     - counts per type and status, and the failed jobs (dead, or waiting for another try) with the last error;

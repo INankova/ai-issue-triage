@@ -14,10 +14,10 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 3. LLM classification ⭐ | 9 | 9 | 14–18 h |
 | 4. Review UI | 6 | 6 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 6 | 14–18 h |
-| 6. Jobs, webhooks, resilience | 6 | 2 | 12–16 h |
+| 6. Jobs, webhooks, resilience | 6 | 3 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **53** | **≈ 100–140 h** |
+| **Core total** | **68** | **54** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -567,7 +567,7 @@ Design: [DESIGN §11](DESIGN.md#11-background-processing), [ADR-0005](adr/0005-p
     - claims as many jobs of each type as its `Semaphore` has free slots and runs each on a virtual thread;
     - `close()` waits for the running jobs.
   - **Wiring:** `JobConfiguration` polls every second with `@Scheduled`, only in the web application and while `triage.jobs.enabled` is on. It is off in tests and never runs in the command profiles.
-  - **`JobHandler`** (`type`, `concurrency`, `handle`) is the public API. The real handlers come with P6.3; backoff, getting back the jobs of a dead worker, and the admin page came with P6.2.
+  - **`JobHandler`** (`type`, `concurrency`, `handle`) is the public API. The real handlers came with P6.3; backoff, getting back the jobs of a dead worker, and the admin page came with P6.2.
   - **Tests:**
     - **`JobDispatcherTests`, the concurrency test:** 4 dispatchers, standing for 4 app instances, against the same PostgreSQL. **200 jobs, each run exactly once**, and the work was shared between the dispatchers.
       - With `FOR UPDATE SKIP LOCKED` removed, the test fails: some jobs ran twice.
@@ -599,8 +599,26 @@ Design: [DESIGN §11](DESIGN.md#11-background-processing), [ADR-0005](adr/0005-p
       - a job `RUNNING` for 11 minutes is taken back, but not one at 9 minutes.
     - `JobStoreTests`: retry waits for `run_after`, `DEAD` is never claimed, stale jobs taken back, a late worker ignored, requeue with more tries.
     - `JobAdminServiceTests`, `JobsAdminControllerTests` (escaped errors, button only for dead jobs, flash message), `SecurityTests` (admin pages for reviewers only, CSRF).
-- [ ] **P6.3 Pipeline wiring:** upsert → EMBED → CLASSIFY + DUPLICATE_CHECK → DRAFT_REPLY, with idempotency keys.
+- [x] **P6.3 Pipeline wiring:** upsert → EMBED → CLASSIFY + DUPLICATE_CHECK → DRAFT_REPLY, with idempotency keys.
   *Done when:* an end-to-end integration test with stubs passes.
+  *Done 2026-12-04:*
+  - **The entry point:** `IssueWriter.upsert` is now one transaction. It compares the stored content hash with the new one in the same statement and returns `UpsertedIssue`. Only a new issue or a changed title or body publishes the domain event `IssueTextChanged`; a resync that only changes labels, state or comments queues nothing.
+  - **Listeners** run in the upsert's transaction, so a job is stored exactly when the issue is (outbox, DESIGN §11):
+    - `EmbedJob` (similarity) queues `EMBED` for every issue, closed ones too;
+    - `ClassifyJob` (triage) queues `CLASSIFY` for open issues only.
+  - **Handlers**, one job of each type at a time:
+    - `EMBED` embeds the issue, but skips the model when the stored vector is from the current text, then queues `DUPLICATE_CHECK` for an open issue;
+    - `CLASSIFY` runs `IssueTriage`, which reuses a valid result for the same text (P3.8);
+    - `DUPLICATE_CHECK` runs `DuplicateDetector.check`. The verdict is a suggestion; nothing is closed.
+  - **Idempotency keys:** `embed:{id}:{hash}`, `classify:{id}:{hash}:{promptVersion}`, `duplicate-check:{id}:{hash}:{promptVersion}`. The payload is `{"issueId":N}` (`IssueJobPayload`), and the handler reads the current text when it runs.
+  - **Changed from DESIGN §6.3:** `CLASSIFY` doesn't wait for `EMBED`, because the classifier reads only the issue's text. `DRAFT_REPLY` comes with P7.2.
+  - **New public API:** `JobQueue.enqueue(type, payload, key)` in `jobs`; `IssueRepository.findById`.
+  - **What it means for a fresh import of the local data:** 20,000 `EMBED`, plus 279 `CLASSIFY` and 279 `DUPLICATE_CHECK` for the open issues. A second import of the same data queues nothing.
+  - **Tests:**
+    - **`PipelineIntegrationTests`, the end-to-end test:** the workers run as in the app, and only the chat and embedding models are stubs. An earlier closed issue and a new open one end with 2 embeddings, a `triage_result` and a `duplicate_candidate` naming the earlier issue, and 4 jobs `DONE`: no `CLASSIFY` for the closed issue. A resync with the same text queues nothing.
+    - `IssueWriterTests`: the event for a new issue and a changed title, not for a label change.
+    - `ClassifyJobTests`, `PipelineJobsTests`: which issues are queued, with which keys, and what each handler runs, including the skipped model call when a job runs twice.
+    - `IssueJobPayloadTests`: the JSON both ways, with PostgreSQL's `jsonb` spacing.
 - [ ] **P6.4 Webhook endpoint:** HMAC SHA-256 verification with a constant-time comparison, deduplication by delivery ID, and a `202` response after enqueueing. Try it with smee.io against your own sandbox repo.
   *Done when:* unit tests cover valid, invalid and missing signatures, and you've seen one real delivery arrive.
 - [ ] **P6.5 Resilience4j:** timeouts, a rate limiter and a circuit breaker around the LLM and GitHub calls, with metrics.

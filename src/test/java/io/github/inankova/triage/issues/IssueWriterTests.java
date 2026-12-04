@@ -10,10 +10,16 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 
-/** The upsert behind every sync (ROADMAP P1.4). Assertions read with SQL, the same way the writer writes. */
+/**
+ * The upsert behind every sync (ROADMAP P1.4), and the event it sends when an issue's text is new or changed (P6.3).
+ * Assertions read with SQL, the same way the writer writes.
+ */
 @DataJpaTest
 @Import({TestcontainersConfiguration.class, IssueWriter.class})
+@RecordApplicationEvents
 class IssueWriterTests {
 
     private final IssueWriter writer;
@@ -68,6 +74,25 @@ class IssueWriterTests {
 
         assertThat(column("array_to_string(labels, '|')")).isEqualTo("type: bug|status: duplicate");
         assertThat(column("content_hash")).isEqualTo(hash);
+    }
+
+    @Test
+    void announcesANewIssueAndAChangedTextButNotAnUnchangedOne(@Autowired ApplicationEvents events) {
+        // The pipeline (P6.3) starts from this event, so a resync that changes only labels must not start it again.
+        UpsertedIssue inserted = writer.upsert(snapshot("Startup fails", "Steps to reproduce", List.of("type: bug")));
+        UpsertedIssue relabelled =
+                writer.upsert(snapshot("Startup fails", "Steps to reproduce", List.of("type: bug", "status: waiting")));
+        UpsertedIssue edited =
+                writer.upsert(snapshot("Startup fails after upgrade", "Steps to reproduce", List.of("type: bug")));
+
+        assertThat(List.of(inserted.textChanged(), relabelled.textChanged(), edited.textChanged()))
+                .containsExactly(true, false, true);
+        assertThat(edited.id()).isEqualTo(inserted.id());
+        assertThat(edited.contentHash()).isEqualTo(column("content_hash")).isNotEqualTo(inserted.contentHash());
+        assertThat(events.stream(IssueTextChanged.class))
+                .containsExactly(
+                        new IssueTextChanged(inserted.id(), inserted.contentHash(), IssueState.OPEN),
+                        new IssueTextChanged(edited.id(), edited.contentHash(), IssueState.OPEN));
     }
 
     private static IssueSnapshot snapshot(String title, String body, List<String> labels) {
