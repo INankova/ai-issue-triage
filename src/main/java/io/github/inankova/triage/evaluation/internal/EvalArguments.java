@@ -17,8 +17,11 @@ import org.springframework.boot.ApplicationArguments;
  * @param split {@code dev} or {@code test}
  * @param perCategory how many issues of each category the subset takes, or {@code null} for the whole split
  * @param classifier the classifier name, for example {@code b0}
+ * @param examples how many few-shot examples from the train pool the LLM gets per issue ({@code --eval.examples}, P5.6);
+ *     0 for none
  */
-record EvalArguments(String dataset, String version, String split, Integer perCategory, String classifier) {
+record EvalArguments(
+        String dataset, String version, String split, Integer perCategory, String classifier, int examples) {
 
     /** Only dev and test are measured; the train pool is for few-shot examples and kNN (EVALUATION §2.2). */
     private static final Pattern DATASET = Pattern.compile("classification-(v\\d+)-(dev|test)(?:-(\\d+))?");
@@ -42,7 +45,12 @@ record EvalArguments(String dataset, String version, String split, Integer perCa
             }
             perCategory = size / CATEGORIES;
         }
-        return new EvalArguments(dataset, name.group(1), name.group(2), perCategory, classifier);
+        List<String> exampleValues = arguments.getOptionValues("eval.examples");
+        int examples = exampleValues == null || exampleValues.isEmpty() ? 0 : Integer.parseInt(exampleValues.getLast());
+        if (examples < 0) {
+            throw new IllegalArgumentException("--eval.examples must be 0 or more; got: " + examples);
+        }
+        return new EvalArguments(dataset, name.group(1), name.group(2), perCategory, classifier, examples);
     }
 
     /** The split file to measure, for example {@code <root>/v1/dev.csv}. */

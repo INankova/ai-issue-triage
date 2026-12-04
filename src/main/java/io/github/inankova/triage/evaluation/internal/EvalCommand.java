@@ -11,12 +11,16 @@ import io.github.inankova.triage.evaluation.EvalReport;
 import io.github.inankova.triage.evaluation.EvalRun;
 import io.github.inankova.triage.evaluation.EvalRunner;
 import io.github.inankova.triage.evaluation.IssueText;
+import io.github.inankova.triage.evaluation.KnnClassifier;
 import io.github.inankova.triage.evaluation.LlmClassifier;
 import io.github.inankova.triage.evaluation.Prediction;
 import io.github.inankova.triage.evaluation.ReportFiles;
 import io.github.inankova.triage.evaluation.SplitPlan;
+import io.github.inankova.triage.evaluation.TrainPool;
+import io.github.inankova.triage.evaluation.TrainPool.Example;
 import io.github.inankova.triage.issues.Issue;
 import io.github.inankova.triage.issues.IssueRepository;
+import io.github.inankova.triage.llm.LlmGateway;
 import io.github.inankova.triage.llm.LlmUsage;
 import io.github.inankova.triage.llm.LlmUsageSummary;
 import io.github.inankova.triage.triage.TriageClassifier;
@@ -47,6 +51,8 @@ import org.springframework.stereotype.Component;
  * <pre>
  * .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-dev --eval.classifier=b1"
  * .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval,local" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-dev-50 --eval.classifier=llm --triage.classification.prompt-version=v1"
+ * .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-dev --eval.classifier=b2"
+ * .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval,local" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-dev-50 --eval.classifier=llm --triage.classification.prompt-version=v4 --eval.examples=4"
  * </pre>
  *
  * <p>It reads the dataset's issue numbers and expected labels from {@code src/test/resources/eval}, the issue text from
@@ -73,9 +79,16 @@ class EvalCommand implements ApplicationRunner {
     /** A long model run logs how far it got every this many issues. */
     private static final int PROGRESS_EVERY = 10;
 
+    /** The purpose the train pool's and the issues' embedding calls are logged under (P5.6). */
+    private static final String EMBEDDING_PURPOSE = "eval-embedding";
+
+    private static final int EMBEDDING_BATCH = 32;
+
     private final IssueRepository issues;
 
     private final TriageClassifier triage;
+
+    private final LlmGateway gateway;
 
     private final LlmUsage llmUsage;
 
@@ -83,9 +96,16 @@ class EvalCommand implements ApplicationRunner {
 
     private final Clock clock;
 
-    EvalCommand(IssueRepository issues, TriageClassifier triage, LlmUsage llmUsage, EvalRunStore runs, Clock clock) {
+    EvalCommand(
+            IssueRepository issues,
+            TriageClassifier triage,
+            LlmGateway gateway,
+            LlmUsage llmUsage,
+            EvalRunStore runs,
+            Clock clock) {
         this.issues = issues;
         this.triage = triage;
+        this.gateway = gateway;
         this.llmUsage = llmUsage;
         this.runs = runs;
         this.clock = clock;
@@ -100,7 +120,14 @@ class EvalCommand implements ApplicationRunner {
             rows = DatasetSample.stratified(rows, arguments.perCategory(), SplitPlan.V1.seed());
         }
         boolean usesModel = arguments.classifier().equalsIgnoreCase("llm");
-        Classifier classifier = usesModel ? new LlmClassifier(triage) : Baselines.create(arguments.classifier(), train);
+        Classifier classifier = switch (arguments.classifier().toLowerCase(Locale.ROOT)) {
+            case "llm" ->
+                arguments.examples() > 0
+                        ? new LlmClassifier(triage, trainPool(train), arguments.examples())
+                        : new LlmClassifier(triage);
+            case "b2" -> new KnnClassifier(trainPool(train));
+            default -> Baselines.create(arguments.classifier(), train);
+        };
         List<EvalCase> cases = casesFor(rows);
 
         Instant startedAt = clock.instant().truncatedTo(ChronoUnit.SECONDS); // seconds are precise enough for a report
@@ -125,6 +152,29 @@ class EvalCommand implements ApplicationRunner {
     }
 
     /** Pairs each dataset row with its issue's title and body. Every issue must be in the database. */
+    /**
+     * The train pool with its issues' text and embeddings, for the kNN baseline and few-shot examples (P5.6). Embedding
+     * the 2,264 train issues with the ONNX model takes about a minute; every call goes through the llm gateway.
+     */
+    private TrainPool trainPool(List<DatasetRow> train) {
+        List<Integer> numbers = train.stream().map(DatasetRow::number).toList();
+        Map<Integer, Issue> byNumber = issues.findByRepoAndNumberIn(REPO, numbers).stream()
+                .collect(Collectors.toMap(Issue::getNumber, Function.identity()));
+        List<Example> examples = train.stream()
+                .map(row -> {
+                    Issue issue = byNumber.get(row.number());
+                    if (issue == null) {
+                        throw new IllegalStateException("Train issue #" + row.number()
+                                + " is not in the database. Import the issues first (docs/DATA.md).");
+                    }
+                    return new Example(row.number(), row.truth().category(), issue.getTitle(), issue.getBody());
+                })
+                .toList();
+        log.info("Embedding the train pool: {} issues", examples.size());
+        return TrainPool.of(
+                examples, texts -> gateway.embed(EMBEDDING_PURPOSE, texts).vectors(), EMBEDDING_BATCH);
+    }
+
     private List<EvalCase> casesFor(List<DatasetRow> rows) {
         List<Integer> numbers = rows.stream().map(DatasetRow::number).toList();
         Map<Integer, Issue> byNumber = issues.findByRepoAndNumberIn(REPO, numbers).stream()

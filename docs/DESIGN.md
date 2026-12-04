@@ -237,6 +237,11 @@ public record TriageResult(
   - v1 is zero-shot.
   - Later versions add a few fixed examples.
   - After that, examples are chosen dynamically by embedding similarity from the training pool, never from the eval set.
+  - **Built in P5.6:**
+    - prompt v4 takes examples (`TriageExample`: category, title, short body);
+    - they go into the user message in `<examples><example category="…">` before the issue, neutralized like the issue, with each body cut to 500 characters;
+    - the eval picks the k most similar train-pool issues (`TrainPool`, `--eval.examples=4`);
+    - with llama3.2 it scored worse than v1 (0.505 against 0.620 on dev-50, EVALUATION §8), so production triage stays on v1 without examples.
 
 ### 8.4 Handling the output
 
