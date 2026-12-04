@@ -22,6 +22,18 @@ public interface IssueRepository extends Repository<Issue, Long> {
     /** The stored issues of a repository with these numbers, for loading a dataset's text (P2.6). */
     List<Issue> findByRepoAndNumberIn(String repo, Collection<Integer> numbers);
 
+    /** The issues with these ids, in no particular order, for loading one batch of the embedding backfill (P5.2). */
+    List<Issue> findByIdIn(Collection<Long> ids);
+
+    /**
+     * The id and content hash of every stored issue of a repository, lowest id first (P5.2). The constructor expression
+     * ({@code select new …}) fills a record instead of loading whole entities, so the text isn't read.
+     */
+    @Query("""
+            select new io.github.inankova.triage.issues.IssueContentHash(i.id, i.contentHash)
+            from Issue i where i.repo = :repo order by i.id""")
+    List<IssueContentHash> findContentHashes(String repo);
+
     /**
      * The latest GitHub {@code updated_at} stored for a repository, or empty if none of its issues are stored yet.
      * An incremental sync asks GitHub for everything updated since then.

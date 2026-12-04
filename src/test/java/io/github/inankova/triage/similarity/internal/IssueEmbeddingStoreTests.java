@@ -2,6 +2,7 @@ package io.github.inankova.triage.similarity.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.entry;
 
 import io.github.inankova.triage.TestcontainersConfiguration;
 import io.github.inankova.triage.issues.IssueSnapshot;
@@ -82,6 +83,15 @@ class IssueEmbeddingStoreTests {
         StoredEmbedding stored = store.find(issueId).orElseThrow();
         assertThat(stored.contentHash()).isEqualTo("hash-2");
         assertThat(stored.vector()).containsExactly(vector(0.002f));
+    }
+
+    @Test
+    void listsTheContentHashOfEveryStoredEmbedding() {
+        assertThat(store.contentHashes()).isEmpty();
+
+        store.save(issueId, "all-MiniLM-L6-v2", "hash-1", vector(0.001f), NOW);
+
+        assertThat(store.contentHashes()).containsExactly(entry(issueId, "hash-1"));
     }
 
     @Test

@@ -89,6 +89,10 @@ The reason behind each choice is recorded in [docs/adr](docs/adr/).
 # into the local database (about 1,700 GitHub requests, ~15 min); this is the dataset docs/DATA.md describes
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=import" "-Dspring-boot.run.arguments=--limit=20000"
 
+# Embed every stored issue with the local ONNX model ($0, about 7 minutes for 20,000; it continues where it stopped).
+# The first run downloads the model (about 90 MB) and the PyTorch libraries it uses (about 72 MB), once.
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=embed"
+
 # Rebuild the frozen evaluation datasets in src/test/resources/eval/v1 (issue numbers and labels only)
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=datasets"
 
