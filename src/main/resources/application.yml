@@ -11,6 +11,9 @@ spring:
       # each would start its own chat model if nothing chose; commands without a provider profile, such as the import,
       # then failed with two. Ollama is the default; the cloud profile switches to anthropic.
       chat: ollama
+      # Which embedding model Spring AI sets up (P5.1): the in-process ONNX all-MiniLM-L6-v2, free and local
+      # (DESIGN §9). Without this, both the Ollama and the Transformers starters would start one.
+      embedding: transformers
     retry:
       # One attempt only: the llm gateway decides about retries (P3.3), and a hidden retry loop would make a stopped
       # Ollama look like a slow one.
@@ -40,6 +43,10 @@ triage:
     # The most all model calls of one UTC day may cost, in US dollars (P3.8). Local models cost $0, so this matters once a
     # hosted provider is on (P3.9); it is set from the start so that switching providers can't run up a bill.
     daily-budget-usd: 1.00
+    embedding:
+      # How embedding calls are logged in llm_call (P5.1). The ONNX model runs in process on every profile, at $0.
+      provider: transformers
+      model: all-MiniLM-L6-v2
   github:
     # Read-only token from the GITHUB_TOKEN environment variable (P0.8). Unset means unauthenticated: 60 requests/hour.
     token: ${GITHUB_TOKEN:}

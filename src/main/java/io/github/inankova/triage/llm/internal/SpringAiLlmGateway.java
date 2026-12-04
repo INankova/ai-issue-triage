@@ -1,6 +1,7 @@
 package io.github.inankova.triage.llm.internal;
 
 import io.github.inankova.triage.llm.LlmBudgetExceededException;
+import io.github.inankova.triage.llm.LlmEmbeddings;
 import io.github.inankova.triage.llm.LlmException;
 import io.github.inankova.triage.llm.LlmGateway;
 import io.github.inankova.triage.llm.LlmRequest;
@@ -16,6 +17,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.Message;
@@ -28,14 +30,19 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.embedding.Embedding;
+import org.springframework.ai.embedding.EmbeddingModel;
+import org.springframework.ai.embedding.EmbeddingRequest;
+import org.springframework.ai.embedding.EmbeddingResponse;
+import org.springframework.ai.embedding.EmbeddingResponseMetadata;
 import org.springframework.ai.model.tool.StructuredOutputChatOptions;
 import org.springframework.stereotype.Component;
 
 /**
- * The {@link LlmGateway} on top of Spring AI's {@link ChatModel}, which Spring Boot auto-configures for the active
- * provider (Ollama on the {@code local} profile). Before a call it checks the daily budget; after it, it reads the
- * token counts the provider reports, prices them, logs the call and counts tokens and cost in metrics, then returns the
- * answer or throws.
+ * The {@link LlmGateway} on top of Spring AI's {@link ChatModel} and {@link EmbeddingModel}, which Spring Boot
+ * auto-configures for the active provider (Ollama chat and in-process ONNX embeddings on the {@code local} profile).
+ * Before a call it checks the daily budget; after it, it reads the token counts the provider reports, prices them,
+ * logs the call and counts tokens and cost in metrics, then returns the answer or throws.
  */
 @Component
 class SpringAiLlmGateway implements LlmGateway {
@@ -47,21 +54,83 @@ class SpringAiLlmGateway implements LlmGateway {
 
     private final ChatModel chatModel;
 
+    /** Empty when {@code spring.ai.model.embedding} is {@code none}, as in tests: then only {@link #embed} fails. */
+    private final Optional<EmbeddingModel> embeddingModel;
+
     private final LlmCallLog callLog;
 
     private final LlmProperties properties;
+
+    private final EmbeddingProperties embedding;
 
     private final Clock clock;
 
     private final MeterRegistry meters;
 
     SpringAiLlmGateway(
-            ChatModel chatModel, LlmCallLog callLog, LlmProperties properties, Clock clock, MeterRegistry meters) {
+            ChatModel chatModel,
+            Optional<EmbeddingModel> embeddingModel,
+            LlmCallLog callLog,
+            LlmProperties properties,
+            EmbeddingProperties embedding,
+            Clock clock,
+            MeterRegistry meters) {
         this.chatModel = chatModel;
+        this.embeddingModel = embeddingModel;
         this.callLog = callLog;
         this.properties = properties;
+        this.embedding = embedding;
         this.clock = clock;
         this.meters = meters;
+    }
+
+    @Override
+    public LlmEmbeddings embed(String purpose, List<String> texts) {
+        EmbeddingModel model = embeddingModel.orElseThrow(() -> new IllegalStateException(
+                "No embedding model is configured: set spring.ai.model.embedding, for example to transformers"));
+        checkDailyBudget();
+        Instant start = clock.instant();
+        EmbeddingResponse response;
+        try {
+            response = model.call(new EmbeddingRequest(texts, null)); // null: the model's configured options
+        } catch (RuntimeException e) {
+            String error = errorText(e);
+            long callId = callLog.save(new LlmCall(
+                    purpose,
+                    embedding.provider(),
+                    embedding.model(),
+                    null,
+                    0,
+                    0,
+                    BigDecimal.ZERO,
+                    millisSince(start),
+                    Status.ERROR,
+                    error,
+                    start));
+            throw new LlmException("Embedding call #" + callId + " failed: " + error, callId, e);
+        }
+        long latencyMs = millisSince(start);
+
+        EmbeddingResponseMetadata metadata = response.getMetadata();
+        Usage usage = metadata.getUsage();
+        int inputTokens = usage == null ? 0 : orZero(usage.getPromptTokens());
+        String modelName = isBlank(metadata.getModel()) ? embedding.model() : metadata.getModel();
+        long callId = callLog.save(new LlmCall(
+                purpose,
+                embedding.provider(),
+                modelName,
+                null,
+                inputTokens,
+                0,
+                BigDecimal.ZERO,
+                latencyMs,
+                Status.OK,
+                null,
+                start));
+        recordMetrics(purpose, modelName, inputTokens, 0, BigDecimal.ZERO);
+        List<float[]> vectors =
+                response.getResults().stream().map(Embedding::getOutput).toList();
+        return new LlmEmbeddings(callId, vectors, modelName, inputTokens, Duration.ofMillis(latencyMs));
     }
 
     @Override
