@@ -90,6 +90,26 @@ class DatasetFilesTests {
     }
 
     @Test
+    void readsBackTheDuplicatePairsItWrote() throws IOException {
+        DuplicatePair ofComment = new DuplicatePair(500, 100, DuplicateRule.DUPLICATE_OF);
+        DuplicatePair maintainer = new DuplicatePair(600, 200, DuplicateRule.MAINTAINER_REFERENCE);
+        DatasetSplit empty = new DatasetSplit(List.of(), List.of(), List.of());
+        DatasetFiles.write(version(empty, List.of(ofComment, maintainer), List.of()), folder);
+
+        assertThat(DatasetFiles.readDuplicates(folder.resolve("duplicates.csv")))
+                .containsExactly(ofComment, maintainer);
+    }
+
+    @Test
+    void refusesAFileThatIsNotDuplicatePairs() throws IOException {
+        DatasetFiles.write(version(new DatasetSplit(List.of(), List.of(), List.of()), List.of(), List.of()), folder);
+
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> DatasetFiles.readDuplicates(folder.resolve("train.csv")))
+                .withMessageContaining("train.csv");
+    }
+
+    @Test
     void refusesAFileThatIsNotASplit() throws IOException {
         Path duplicates = folder.resolve("duplicates.csv");
         Files.writeString(duplicates, "duplicate,original,rule\n500,100,DUPLICATE_OF\n");

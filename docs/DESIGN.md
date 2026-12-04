@@ -280,6 +280,8 @@ The design is two-stage: cheap retrieval first, an expensive judgement only on a
 
    Both are free. Start with in-process ONNX, which is the simplest to deploy and fast on a CPU. A hosted embedding model can be compared later.
 
+   **Chosen in P5.4 ([ADR-0011](adr/0011-embedding-model.md)):** ONNX stays. nomic-embed-text found more originals (recall@5 0.659 against 0.582, EVALUATION §8), but it is 8 times slower on the laptop CPU and needs Ollama next to every server that embeds. ONNX's recall@10 (0.656) matches nomic's recall@5, so the judge reads 10 candidates.
+
    **Built in P5.1:**
    - `spring.ai.model.embedding: transformers` picks the ONNX model. Spring AI downloads `model.onnx` (about 90 MB) on the first start and caches it.
    - Every embedding call goes through `LlmGateway.embed`, one call per batch, and is logged in `llm_call` (purpose `embedding`, provider `transformers`, $0) under the same daily budget.
@@ -297,7 +299,7 @@ The design is two-stage: cheap retrieval first, an expensive judgement only on a
    - **It joins the `issue` table**, which belongs to the issues module. That is on purpose: the "created before" filter must sit in the same query as the vector search.
    - **Iterative index scan.** The HNSW index hands out candidates in rounds of 40 (`hnsw.ef_search`), and the filter runs on each round. Without iterative scanning, an early issue whose nearest neighbours are mostly newer lost results: #30001 got 1 instead of 5. The query therefore runs in a read-only transaction with `SET LOCAL hnsw.iterative_scan = strict_order` (pgvector 0.8), and the result then matches an exact search without the index. A test that forces the index (`enable_seqscan = off`), with 50 newer issues nearer than the earlier ones, fails without the setting.
    - **On the page.** `GET /issues/{number}/similar` returns the panel with the 5 nearest earlier issues, linked to GitHub. The issue page loads it with htmx once the page is shown.
-4. **Judge:** the LLM sees the new issue and the top-k candidates (k ≈ 5) and returns `{duplicateOf, confidence, rationale}`. The result is validated: `duplicateOf` must be one of the candidates or null.
+4. **Judge:** the LLM sees the new issue and the top-k candidates (k = 10, [ADR-0011](adr/0011-embedding-model.md): with the ONNX model the top 10 finds as many originals as nomic-embed-text's top 5) and returns `{duplicateOf, confidence, rationale}`. The result is validated: `duplicateOf` must be one of the candidates or null.
 5. **Metrics:** retrieval recall@k and MRR, then precision and recall of the final duplicate decisions.
 
 > **What the data shows:** many Spring Boot issues labelled `status: duplicate` point to a pull request or an external project instead of another Spring Boot issue. For example, one sampled issue links to a Paketo buildpack issue and another says "Duplicates PR #…". Only issue→issue pairs inside the repo count as ground truth, so expect a few hundred usable pairs out of the ~2,000 labelled duplicates.

@@ -13,11 +13,11 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 2. Ground truth and eval dataset | 6 | 6 | 10–14 h |
 | 3. LLM classification ⭐ | 9 | 9 | 14–18 h |
 | 4. Review UI | 6 | 6 | 10–14 h |
-| 5. Embeddings and duplicates | 6 | 3 | 14–18 h |
+| 5. Embeddings and duplicates | 6 | 4 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 0 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **48** | **≈ 100–140 h** |
+| **Core total** | **68** | **49** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -487,8 +487,27 @@ Design: [DESIGN §9](DESIGN.md#9-duplicate-detection), [ADR-0003](adr/0003-postg
   - **Checked in the browser with the 20,000 real embeddings:**
     - the panel on #43585 loaded with 5 earlier issues, and #30001 gets the same 5 as an exact search;
     - first look at four known duplicate pairs: the original was ranked first for #40579, #41288 and #50904. For #40089 it wasn't in the top 5, but #40084, another duplicate of the same original, was second. P5.4 measures this properly.
-- [ ] **P5.4 Retrieval eval and embedding model comparison:** recall@k and MRR on the duplicate pairs, comparing ONNX with Ollama `nomic-embed-text` (both free). Record the choice in an ADR.
-  *Done when:* the comparison and the ADR are committed.
+- [x] **P5.4 Retrieval eval and embedding model comparison:** recall@k and MRR on the duplicate pairs, comparing ONNX with Ollama `nomic-embed-text` (both free). Record the choice in an ADR.
+  *Done 2026-12-04:*
+  - **`eval-retrieval` profile (`RetrievalEvalCommand`):**
+    - it embeds all 20,000 stored issues with the configured model through the llm gateway;
+    - for each of the 273 duplicate pairs it ranks the original among the earlier issues with `RetrievalEval`: exact cosine search, the duplicate itself excluded;
+    - it writes `summary.md` (overall and per rule) and `ranks.csv` (numbers only) to `eval-output/`;
+    - `--retrieval.prefixes=nomic` adds nomic's `search_query: ` / `search_document: `;
+    - `RetrievalMetrics` gives recall@1, @5, @10 and MRR; `DatasetFiles.readDuplicates` reads the pairs.
+  - **Result:**
+
+    | Model | recall@1 | recall@5 | recall@10 | MRR | Speed |
+    |---|---:|---:|---:|---:|---:|
+    | all-MiniLM-L6-v2 (ONNX) | 0.414 | 0.582 | 0.656 | 0.489 | 46 texts/s |
+    | nomic-embed-text (Ollama) | 0.443 | 0.659 | 0.707 | 0.531 | 5.9 texts/s |
+
+    nomic is significantly better at top 5 (McNemar p ≈ 0.004) and top 10 (p ≈ 0.035), not at top 1.
+  - **ADR-0011:** ONNX stays the default, because it is 8× faster on the laptop CPU, runs in the JVM, and needs no migration. Its top 10 matches nomic's top 5, so the judge (P5.5) reads 10 candidates (DESIGN §9).
+  - **Tests:**
+    - `RetrievalMetricsTests`.
+    - `RetrievalEvalTests` (stub embedder): order, earlier only, top-k cut-off, batching, prefixes.
+    - `DatasetFilesTests`: reading the pairs back.
 - [ ] **P5.5 Duplicate judge:** an LLM judge over the top-k candidates with a validated verdict, stored in `duplicate_candidate`.
   *Done when:* precision and recall of the final decisions are in the experiment log.
 - [ ] **P5.6 kNN baseline and dynamic few-shot:** B2 (kNN label vote), then a new prompt version with examples retrieved from the train pool.
