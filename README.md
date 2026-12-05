@@ -4,7 +4,7 @@
 
 A Spring Boot service that triages GitHub issues for a large open-source project. It classifies issues, finds likely duplicates and drafts replies, and it routes every suggestion through a human review queue. Its accuracy is **measured** against labels the project's maintainers applied.
 
-> 🚧 **Status: MVP reached; review UI and embeddings done.** Phases 0–5 are done: foundations, data ingestion, eval datasets and baselines, LLM classification, the review UI, and embeddings with duplicate search.
+> 🚧 **Status: the full pipeline runs (milestone M4).** Phases 0–6 are done: foundations, data ingestion, eval datasets and baselines, LLM classification, the review UI, embeddings with duplicate search, and background jobs with webhooks.
 > - An issues page shows each prediction next to the maintainers' label, and a signed-in reviewer can accept or correct it.
 > - A review queue lists what still needs a human, least certain first.
 > - A dashboard shows the eval results, the agreement from reviews and the model calls per day.
@@ -13,8 +13,9 @@ A Spring Boot service that triages GitHub issues for a large open-source project
 >
 > - Background jobs carry a new or edited issue from the upsert to its embedding, classification and duplicate check, and a signed GitHub webhook starts the same pipeline.
 > - Circuit breakers and rate limiters guard the model and GitHub calls, proven with fault-injection tests against a hung Ollama and a failing GitHub.
+> - An optional hourly sync catches up with changes whose webhook delivery never arrived.
 >
-> The scheduled sync (the rest of Phase 6) is next. Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
+> Suggested replies (Phase 7) are next. Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## What it does
 
@@ -162,6 +163,25 @@ You can't add a webhook to spring-projects/spring-boot, so try it with a public 
 6. Open or edit an issue in the sandbox repository. **Recent Deliveries** on the webhook's page shows `202`. Signed in as the reviewer (see above), http://localhost:8080/admin/jobs shows the `SYNC_ISSUE` job, then `EMBED`, `CLASSIFY` and `DUPLICATE_CHECK`.
 
 GitHub's first delivery, `ping`, is answered with `204`: the secret matches, but there is nothing to do. The secret is never logged.
+
+### Syncing on a schedule (optional)
+
+A webhook delivery can be missed, for example while the app or the smee.io client isn't running. With `TRIAGE_SYNC_ENABLED=true`, the app catches up every hour on the hour:
+
+- it queues a `SYNC_CHANGES` job for each repository in `triage.sync.repositories` (by default spring-projects/spring-boot);
+- the job fetches every issue updated since the newest one stored, and changed ones go through the pipeline.
+
+```powershell
+$env:TRIAGE_SYNC_ENABLED = "true"
+.\mvnw.cmd spring-boot:run
+```
+
+It is off by default for two reasons:
+
+- **It calls the real GitHub API.** Set `GITHUB_TOKEN` for 5,000 requests an hour instead of 60.
+- **Every changed issue queues work for Ollama.** The first sync after a long break can find hundreds of them.
+
+Each repository needs an import first; one without stored issues is skipped with a warning in the log. The schedule (`triage.sync.cron`) and the repositories are in `application.yml`.
 
 ### Switching on a hosted model (optional, costs money)
 

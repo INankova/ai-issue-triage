@@ -14,10 +14,10 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 3. LLM classification ⭐ | 9 | 9 | 14–18 h |
 | 4. Review UI | 6 | 6 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 6 | 14–18 h |
-| 6. Jobs, webhooks, resilience | 6 | 5 | 12–16 h |
+| 6. Jobs, webhooks, resilience | 6 | 6 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **56** | **≈ 100–140 h** |
+| **Core total** | **68** | **57** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -32,7 +32,7 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 🏁 M1 | Walking skeleton | App + database + CI are green (end of Phase 0). ✅ Reached 2026-11-26 |
 | 🏁 M2 | Data in | ~5,000 issues imported, eval sets frozen, baseline measured (end of Phase 2). ✅ Reached 2026-11-30 (20,000 issues) |
 | 🏁 M3 | **MVP** | LLM triage with measured accuracy, visible on a page (Phase 3 + P4.1). ✅ Reached 2026-12-01 |
-| 🏁 M4 | Full pipeline | Review workflow, duplicates, background jobs, webhooks (end of Phase 6) |
+| 🏁 M4 | Full pipeline | Review workflow, duplicates, background jobs, webhooks (end of Phase 6). ✅ Reached 2026-12-05 |
 | 🏁 M5 | Launch | Replies, deployed demo, polished README (end of Phase 8) |
 
 ## How to work through a step
@@ -682,8 +682,25 @@ Design: [DESIGN §11](DESIGN.md#11-background-processing), [ADR-0005](adr/0005-p
       - a trial call after the open time closes it, or opens it again if it fails;
       - 4 failures in 10 calls keep it closed;
       - a rate limit refuses unsent and unlogged, and there is no limiter unless one is set.
-- [ ] **P6.6 Scheduled incremental sync** as a fallback for missed webhooks.
+- [x] **P6.6 Scheduled incremental sync** as a fallback for missed webhooks.
   *Done when:* the schedule runs and is tested.
+  *Done 2026-12-05:*
+  - **The schedule only queues:**
+    - `ScheduledSync` runs on `@Scheduled(cron = "${triage.sync.cron}")`, every hour on the hour by default;
+    - it queues one `SYNC_CHANGES` job for each repository in `triage.sync.repositories`;
+    - the job runs `IssueSync.syncChanges` from P1.4, which nothing called until now: every issue updated since the newest stored `updated_at`, through the GitHub client's retries, rate limits and circuit breaker;
+    - each upsert with new text starts the P6.3 pipeline.
+  - **Why through the queue:**
+    - retries with backoff, dead jobs and `/admin/jobs` come for free;
+    - Spring's scheduler has a single thread, which also runs `JobDispatcher.poll()` every second. A sync running on it would stop the workers until it finished.
+  - **One job per tick across instances:** the key is `sync-changes:{repo}:{minute of the tick}`, so instances that tick in the same minute queue one job.
+  - **A repository with nothing stored is skipped** with a warning: the sync needs a newest stored update to start from, and the first copy comes from the import.
+  - **Off by default** (`triage.sync.enabled`, `TRIAGE_SYNC_ENABLED`): it calls the real GitHub API, and every changed issue queues work for the model. Like the job workers, it only runs in the web application.
+  - **Tests:**
+    - **`ScheduledSyncIntegrationTests`**, through the whole app with a cron of every second: Spring's scheduler fires and a `SYNC_CHANGES` job for the repository appears in the job table. `@DirtiesContext` stops the ticking afterwards.
+    - `ScheduledSyncTests`: one job per repository with the minute in the key, a repository without stored issues skipped, `owner/name` checked.
+    - `ScheduledSyncConfigurationTests`: off by default, on when switched on, never without a web server.
+    - `SyncChangesJobTests`: the payload's repository is synced.
 
 🏁 **M4: full pipeline**
 
