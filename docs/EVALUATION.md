@@ -92,7 +92,12 @@ Extraction rules, applied to issues labelled `status: duplicate` or closed with 
 
 ### 2.5 Reply set
 
-About 30 `QUESTION` and `needsInfo` issues with a written rubric (§3.4), used in P7.4.
+30 dev issues that a maintainer answered, 6 of each category, scored with the rubric in §3.4 (P7.4).
+
+- **Why answered issues:** the rubric's "correct" compares a draft with what the maintainers really said, so an issue without a maintainer answer can't be scored. The plan was `QUESTION` and `needsInfo` issues, but `status: waiting-for-feedback` is on none of the 20,000 issues, so there is no `needsInfo` ground truth (DATA, finding 4), and the reply model decides "needs info" itself (DESIGN §10).
+- **Why every category:** a reply is drafted for any issue, and the kind of reply should follow from it: an answer, a request for information, or Stack Overflow for a question.
+- **Frozen in `src/test/resources/eval/v1/replies.csv`,** in the format of a split file: numbers and categories only. Which issues have an answer depends on the knowledge base in the database, so the first run picks the set from dev with the dataset's seed and writes the file; later runs read it.
+- **No leakage from the future:** a draft may use only sources that were closed before the issue was opened (`KnowledgeBase.findSourcesAsWhenOpened`), the answers a maintainer could have pointed to that day.
 
 ### 2.6 Reviewed labels (feedback data)
 
@@ -146,12 +151,14 @@ It writes `eval-output/<time>-reviewed-labels/reviewed.csv` (`number,category,de
 
 ### 3.4 Replies (rubric, each item scored 0/1)
 
-1. **Grounded:** every factual claim is supported by a cited source.
-2. **Cites:** contains at least one link, and all links come from the retrieved sources.
-3. **Correct:** doesn't contradict the maintainer's real answer, when there is one.
-4. **Appropriate:** polite; asks for missing information when needed; redirects questions to Stack Overflow.
+1. **Grounded:** everything the reply states comes from the issue or the sources it was shown. A reply that only asks questions is grounded.
+2. **Cites:** checked in code, not by a judge. A draft cites as `#number`, never as a link (P7.2), and the reply parser already rejects a draft unless every citation is a source it was shown, the body and the citation list agree, and an `ANSWER` cites at least one. So a valid draft passes, and a draft whose output stayed invalid fails.
+3. **Correct:** doesn't contradict the maintainers' real answer, and doesn't send the user in another direction.
+4. **Appropriate:** polite, and the right kind of reply: an answer when the sources answer the issue, a request only for information the issue lacks, Stack Overflow for usage questions.
 
-The LLM-as-judge scores every item. You hand-score 30 items, and we report the judge–human agreement. If agreement is below 80%, trust only the human scores.
+- **An invalid draft fails all four,** without asking the judge. A reply left unscored (a failed call, or a judge answer that stayed invalid) is left out of the rates and counted apart.
+- **The LLM judge** (`ReplyJudge`, `prompts/reply-judge/v1.st`) scores grounded, correct and appropriate. It sees the issue, the sources the drafting model saw, the draft and the real answer, which the drafting model never saw. It can run on a bigger model than the drafts (`--replies.judge-model`), so a model doesn't grade its own work. Its answer is validated and retried like any model output.
+- **You hand-score the same replies** in `human-scores.csv`, from `review.md`, which shows what the models saw but not the judge's scores. The report gives the judge–human agreement per criterion, with Cohen's kappa, because percent agreement looks good when nearly every reply passes. **If agreement on a criterion is below 80%, trust only the human scores for it.** Read kappa with it: a kappa near 0 means the agreement is chance, however high the percentage. In P7.4, 82% agreement came with a kappa below 0 (§8).
 
 ## 4. Baselines
 
@@ -224,6 +231,23 @@ Each run writes `report.json` and `summary.md` to `eval-output/<timestamp>-<clas
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval-import"
 ```
 
+**Built in P7.4: the reply eval** (profile `eval-replies`, class `ReplyEvalCommand`).
+- **What it does:** for each issue of the reply set (§2.5) it drafts a reply through the same `ReplyDrafter` the app uses, with sources closed before the issue was opened, then has the judge score it (§3.4). Nothing is stored in `reply_draft`. It drafts all 30 first and judges afterwards, so Ollama doesn't swap two models in and out of memory for every issue.
+- **What it writes** to `eval-output/<time>-replies-<prompt>/`:
+  - `summary.md`: the rate of each criterion and of all four, invalid drafts, retries, the kinds of reply, and the model calls;
+  - `judge-scores.csv`: numbers, categories, kinds and 0/1 scores only;
+  - `human-scores.csv`: an empty form, one row for each reply the judge scored;
+  - `review.md`: what the models saw, the draft and the real answer, for scoring by hand; `judge.md`: the judge's scores and reasons. Both hold issue text, so they stay in the git-ignored folder.
+- **`--replies.agreement=<folder>`** reads the two score files of a run and writes `agreement.md`, with no model call. Rows left empty in the form are skipped, so part of the replies can be scored by hand.
+
+```powershell
+# Drafts with the configured model (llama3.2), judged by the local 8B model; about an hour on a CPU
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval-replies,local" "-Dspring-boot.run.arguments=--replies.judge-model=llama3.1:8b"
+
+# After filling in human-scores.csv
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval-replies" "-Dspring-boot.run.arguments=--replies.agreement=eval-output/<folder>"
+```
+
 **In CI:**
 - `./mvnw verify` tests the eval *code* (metrics math, dataset loading) with a fake classifier.
 - `eval.yml` (P8.5) runs a small local model with Ollama on a ~20-issue subset when triggered manually, posts the summary, and fails if macro-F1 drops by more than 3 points from the last recorded run. It switches to a hosted model once S9 is done.
@@ -292,6 +316,34 @@ Add one row per meaningful run. Never delete rows; bad results are part of the s
 - **Retrieval sets the ceiling.** The original was among the 10 candidates for 62–70% of duplicates, in line with P5.4's recall@10.
 - **What stays useful:** the "Similar earlier issues" panel (P5.3) shows the same top candidates to a person, who judges them well. The judge, its validation and its storage are built and tested. Next: a stronger model, either the local 8B (2.7× slower, ADR-0010) or a hosted one (S9), measured with the same command and sample.
 - **Base rates matter.** A balanced 50/50 sample hides how bad a 40% false-positive rate is; the report always shows the precision expected at the real share.
+
+**Replies (P7.4).** The `eval-replies` command (§7) drafts for the 30 issues of the reply set (§2.5) and has the judge score each draft with the rubric (§3.4). Rates are of the replies that were scored or whose draft stayed invalid; unscored replies are counted apart.
+
+| Date | Reply prompt | Drafts | Judge | Grounded | Cites | Correct | Appropriate | All four | Invalid drafts | Unscored | p50 latency (draft / judge) | Notes |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-05 | v1 | llama3.2 (3B) | llama3.1:8b, judge prompt v1 | 0.321 (9 of 28) | 0.786 (22 of 28) | 0.071 (2 of 28) | 0.036 (1 of 28) | **0.036** (1 of 28) | 6 of 30 | 2 (judge timeouts) | 21.2 s / 63.1 s | 18 of 30 drafts needed the retry. Of the 22 scored, 17 were `NEEDS_INFO`, 3 `ANSWER`, 2 `STACK_OVERFLOW`. 49 minutes on a CPU, $0. Not trusted: see the agreement below. [Summary](eval-results/2026-12-05-replies-v1-judge-llama3.1-8b.md) |
+| 2026-12-05 | v1 | llama3.2 (3B) | **hand scores** (Claude Opus 5.5, checked by the author) | 0.679 (19 of 28) | 0.786 (22 of 28) | 0.179 (5 of 28) | 0.107 (3 of 28) | **0.071** (2 of 28) | 6 of 30 | 2 (not in the form) | 21.2 s / n/a | The same drafts as the row above, scored from `review.md`. The 6 invalid drafts fail all four. **These are the numbers that count.** [Agreement](eval-results/2026-12-05-replies-v1-agreement.md) |
+
+**Judge–human agreement** on the 22 replies the judge scored:
+
+| Criterion | Agreement | Cohen's kappa | Passes (judge) | Passes (hand) | Judge trusted (≥ 80%) |
+|---|---:|---:|---:|---:|---|
+| Grounded | 0.545 (12 of 22) | 0.197 | 9 | 19 | no |
+| Correct | 0.682 (15 of 22) | −0.149 | 2 | 5 | no |
+| Appropriate | 0.818 (18 of 22) | −0.073 | 1 | 3 | yes by the 80% rule, but kappa says chance |
+
+**Who scored by hand.** Claude Opus 5.5 scored the 22 replies from `review.md`, with a one-line reason for each. The author checked every score against the review file and changed none. **The scoring was not blind:** Claude had seen the judge's scores earlier in the same session. That can only pull the two sets of scores closer together, so the true agreement is probably no higher than this.
+
+**What the reply eval says (P7.4):**
+- **The 3B model rarely answers.** Even with five answered sources, 17 of 22 valid drafts ask for more information, and all 17 ask for the full error and stack trace (15 also for the version). They ask even for feature requests, docs suggestions and an IDE warning, where there is no error, and some ask for a version the issue already gives. Every issue in the set got a real maintainer answer, and by the judge's reasons those answers mostly explained the behaviour or redirected the user, so a generic question was seldom the right first reply: that is what "correct" and "appropriate" punish.
+- **One draft in five stays invalid, and most need the retry.** The six invalid drafts: two cite the issue's own number, which the prompt shows in `<issue number="...">`; one cites a number that isn't a source; one names a source in the body but not in `citations` (the P7.3 rule); one writes a link; one asks no question. The rules catch real mistakes, so they stay; a v2 prompt can stop showing the issue's own number.
+- **Every valid draft passes Cites,** because the parser enforces it. Validation keeps citations honest, not the content.
+- **The judge is not trusted on any criterion, so the hand scores count.** Grounded and Correct are below 80%. Appropriate reaches 82%, but its kappa is below 0: both scorers fail nearly every reply, so their agreement is chance. The 80% rule alone would have trusted it.
+- **All 10 Grounded disagreements are the judge breaking its rubric.** It failed 8 question-only drafts and 2 Stack Overflow redirects, which make no claims.
+- **On Correct and Appropriate, the two disagree on the few replies that pass.** The judge's one reply passing all four (#43268) asks for "the full error" when the reporter says the feature still works; the hand scores fail it. The two replies the hand scores pass, the judge failed: a Stack Overflow redirect for a usage question, and a request for the stack trace an issue lacked.
+- **The hand scores tell the same story as the judge:** 2 of 28 replies pass all four, against the judge's 1. The drafts are mostly grounded (19 of 22 valid ones), but seldom the reply a maintainer gave.
+- **The 8B judge is slow on a CPU:** 63 s at the median, and 2 of 24 calls hit the 3-minute read timeout.
+- **Next:** a v2 reply prompt (answer when a source matches; ask only for what is missing, and for a stack trace only when the issue reports an error; no issue number of its own to cite) or the 8B model as the drafter, measured on the same frozen set with hand scores. Before the judge is used again, a v2 judge prompt has to stop failing question-only drafts on Grounded, and its agreement has to be measured again.
 
 **What the baselines say (P2.6):**
 - **The floor is very low.** On balanced dev, B0 scores macro-F1 0.067. B1's simple rules already reach 0.358 on dev and 0.302 on test. The LLM has to clearly beat 0.30 on test to be worth anything.

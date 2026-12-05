@@ -1,0 +1,7 @@
+# The "eval-replies" profile measures the suggested replies (ROADMAP P7.4, ReplyEvalCommand). It calls the chat model
+# twice per reply, to draft and to judge, so add the provider profile: eval-replies,local. With --replies.agreement it
+# only compares score files and calls no model.
+spring:
+  main:
+    # No web server: the app evaluates, writes the report, then exits.
+    web-application-type: none

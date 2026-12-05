@@ -39,6 +39,11 @@ public final class DatasetFiles {
         Files.writeString(folder.resolve("README.md"), readme(version));
     }
 
+    /** Writes rows in the format of a split file, such as the frozen reply set (P7.4); {@link #readSplit} reads it. */
+    public static void writeSplit(List<DatasetRow> rows, Path csv) throws IOException {
+        Files.writeString(csv, rowsCsv(rows));
+    }
+
     /** Reads a split file written by {@link #write}, such as {@code dev.csv}: one row per issue, in file order. */
     public static List<DatasetRow> readSplit(Path csv) throws IOException {
         List<String> lines = Files.readAllLines(csv);
@@ -74,13 +79,19 @@ public final class DatasetFiles {
     }
 
     private static String splitCsv(List<LabelledIssue> issues) {
+        return rowsCsv(issues.stream()
+                .map(issue -> new DatasetRow(issue.number(), issue.truth()))
+                .toList());
+    }
+
+    private static String rowsCsv(List<DatasetRow> rows) {
         StringBuilder csv = new StringBuilder(SPLIT_HEADER);
-        for (LabelledIssue issue : issues) {
-            csv.append(issue.number())
+        for (DatasetRow row : rows) {
+            csv.append(row.number())
                     .append(',')
-                    .append(issue.truth().category())
+                    .append(row.truth().category())
                     .append(',')
-                    .append(issue.truth().regression())
+                    .append(row.truth().regression())
                     .append('\n');
         }
         return csv.toString();

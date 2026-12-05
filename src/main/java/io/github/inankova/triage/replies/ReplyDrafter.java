@@ -12,7 +12,7 @@ package io.github.inankova.triage.replies;
 public interface ReplyDrafter {
 
     /**
-     * Drafts a reply without storing it; the reply eval (P7.4) uses this.
+     * Drafts a reply without storing it.
      *
      * @throws IllegalArgumentException if the issue isn't stored
      * @throws io.github.inankova.triage.llm.LlmException if the model can't be reached
@@ -21,4 +21,13 @@ public interface ReplyDrafter {
 
     /** {@link #draft}, then stores the draft in {@code reply_draft}, valid or not. */
     ReplyDraft draftAndSave(String repo, int number);
+
+    /**
+     * Drafts a reply as if the issue had just been opened, without storing it: the model sees only sources that were
+     * closed by then ({@link KnowledgeBase#findSourcesAsWhenOpened}). The reply eval (P7.4) uses this for past issues.
+     *
+     * @throws IllegalArgumentException if the issue isn't stored
+     * @throws io.github.inankova.triage.llm.LlmException if the model can't be reached
+     */
+    DraftWithSources draftAsWhenOpened(String repo, int number);
 }

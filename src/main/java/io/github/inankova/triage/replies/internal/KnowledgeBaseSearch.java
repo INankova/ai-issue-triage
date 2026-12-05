@@ -3,6 +3,7 @@ package io.github.inankova.triage.replies.internal;
 import io.github.inankova.triage.replies.KnowledgeBase;
 import io.github.inankova.triage.replies.KnowledgeSource;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,6 +28,31 @@ class KnowledgeBaseSearch implements KnowledgeBase {
     @Override
     @Transactional(readOnly = true) // SET LOCAL below lasts until this transaction ends
     public List<KnowledgeSource> findSources(String repo, int number, int limit) {
+        return search(repo, number, limit, false);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<KnowledgeSource> findSourcesAsWhenOpened(String repo, int number, int limit) {
+        return search(repo, number, limit, true);
+    }
+
+    @Override
+    public Optional<String> answerOn(String repo, int number) {
+        return jdbc.sql("""
+                        SELECT source.answer
+                        FROM knowledge_source source
+                        JOIN issue i ON i.id = source.issue_id
+                        WHERE i.repo = :repo AND i.number = :number AND source.answer IS NOT NULL
+                        """)
+                .param("repo", repo)
+                .param("number", number)
+                .query(String.class)
+                .optional();
+    }
+
+    /** @param asWhenOpened leave out sources closed after the issue was opened */
+    private List<KnowledgeSource> search(String repo, int number, int limit, boolean asWhenOpened) {
         // About a quarter of the issues are sources, so the nearest 40 that the index hands out in its first round may
         // hold none. strict_order keeps reading rounds until the limit is reached, and keeps the exact order.
         jdbc.sql("SET LOCAL hnsw.iterative_scan = strict_order").update();
@@ -44,6 +70,7 @@ class KnowledgeBaseSearch implements KnowledgeBase {
                               AND candidate.state = 'CLOSED'
                               AND candidate.repo = query_issue.repo
                               AND e.issue_id <> query_issue.id
+                              AND (NOT :asWhenOpened OR candidate.closed_at < query_issue.created_at)
                             ORDER BY e.embedding <=> query_embedding.embedding
                             LIMIT :limit
                         ) nearest
@@ -54,6 +81,7 @@ class KnowledgeBaseSearch implements KnowledgeBase {
                 .param("repo", repo)
                 .param("number", number)
                 .param("limit", limit)
+                .param("asWhenOpened", asWhenOpened)
                 .query((rs, row) -> new KnowledgeSource(
                         rs.getInt("number"),
                         rs.getString("title"),

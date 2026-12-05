@@ -356,7 +356,7 @@ The design is two-stage: cheap retrieval first, an expensive judgement only on a
     - keeping the knowledge base fresh from the pipeline: new comments on a closed issue reach it on the next `knowledge` run;
     - hybrid search.
   - **Text from GitHub may hold NUL characters** (U+0000), which PostgreSQL's `text` type can't store. Every writer of GitHub text drops them first (`PostgresText.withoutNul`); the first full build stopped on one.
-  - **Limit for the reply eval (P7.4):** the search may return an answer written after the issue was opened. That is right for a live reply, but in an eval on past issues it leaks the future. P7.4 should leave such sources out.
+  - **Limit for the reply eval (P7.4):** the search may return an answer written after the issue was opened. That is right for a live reply, but in an eval on past issues it leaks the future. P7.4 leaves such sources out with `findSourcesAsWhenOpened`: only issues closed before the new one was opened.
 - **As built (P7.2): drafting.** `ReplyDrafter` (replies module) drafts one reply and stores it in `reply_draft` (§7). It runs on request, from the `draft` command for now and from the review page in P7.3, never as a pipeline job yet (§6.3).
   - **Three kinds of reply:**
     - `STACK_OVERFLOW`: when the newest classification is `QUESTION`, a fixed template points to Stack Overflow's `spring-boot` tag (`StackOverflowReply`). No model call, no sources.
@@ -385,6 +385,13 @@ The design is two-stage: cheap retrieval first, an expensive judgement only on a
   - **The decisions live in the replies module**, next to the drafts they change, not in `review`, which is about classifications.
   - **"Draft again" gives the same answer** while nothing changed: the local model runs at temperature 0. In the browser check, #43449 got the same invalid answer twice: the body named a source that `citations` left out. A new draft differs once the issue, the sources or the prompt version changed. The reply eval (P7.4) should measure how often this rule fails.
   - **Left out:** editing a draft before approving it, and listing drafts that wait for a decision in the review queue.
+- **As built (P7.4): the reply eval** ([EVALUATION §2.5, §3.4](EVALUATION.md#34-replies-rubric-each-item-scored-01)). The `eval-replies` command drafts replies for 30 answered dev issues and has an LLM judge score them; nothing is stored in `reply_draft`.
+  - **Drafting as on the day the issue was opened:** `ReplyDrafter.draftAsWhenOpened` uses the same prompt, validation and retry as the app, but only sources closed before the issue was opened. It returns the sources' text with the draft (`DraftWithSources`), because the judge needs it.
+  - **The judge lives in the evaluation module** (`ReplyJudge`, `prompts/reply-judge/v1.st`) and calls the `llm` gateway like any other module. It sees the issue, the sources, the draft and the maintainers' real answer (`KnowledgeBase.answerOn`), and answers three booleans and a rationale, validated and retried once.
+  - **A bigger judge than drafter:** `LlmRequest.withModel` asks another model of the configured provider for one call, keeping the other options. The gateway logs the requested model in `llm_call`. The eval drafts with llama3.2 and judges with llama3.1:8b.
+  - **Cites is checked in code:** the reply parser already rejects a draft whose citations aren't sources it was shown (P7.2), so a valid draft passes and an invalid one fails.
+  - **Hand scores and agreement:** the command writes a form (`human-scores.csv`), and `--replies.agreement` compares it with the judge's scores, with Cohen's kappa.
+  - **Result:** the judge agreed with the hand scores too little to be trusted, so the hand scores count. Only 2 of 28 replies pass all four criteria, mostly because the 3B model asks generic questions instead of answering ([EVALUATION §8](EVALUATION.md#8-experiment-log)).
 
 ## 11. Background processing
 

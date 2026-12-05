@@ -15,9 +15,9 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 4. Review UI | 6 | 6 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 6 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 6 | 12–16 h |
-| 7. Suggested replies | 4 | 3 | 10–14 h |
+| 7. Suggested replies | 4 | 4 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **60** | **≈ 100–140 h** |
+| **Core total** | **68** | **61** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -791,8 +791,35 @@ Design: [DESIGN §10](DESIGN.md#10-suggested-replies-rag)
     - `ReplyPanelTests`: which `#number`s become links.
     - `ReplyControllerTests`: each action for htmx and without JavaScript, a failed model call without its details, refusals as 404 or 409, the warning for an edited issue, escaped markup.
     - `SecurityTests`: each reply action needs the reviewer role and the CSRF token. `IssuesControllerTests`: the panel for a reviewer and for a visitor.
-- [ ] **P7.4 Reply eval:** a rubric (grounded, cites sources, correct, polite) on ~30 items, scored by an LLM judge with a manual agreement check.
+- [x] **P7.4 Reply eval:** a rubric (grounded, cites sources, correct, polite) on ~30 items, scored by an LLM judge with a manual agreement check.
   *Done when:* the numbers are in the experiment log.
+  *Done 2026-12-05 ([EVALUATION §8](EVALUATION.md#8-experiment-log)):*
+  - **The reply set:** 30 dev issues with a maintainer answer, 6 per category. It is frozen as numbers and categories in `src/test/resources/eval/v1/replies.csv` (EVALUATION §2.5).
+  - **Drafts as on the day the issue was opened:** `ReplyDrafter.draftAsWhenOpened` uses only sources closed before the issue was opened, so a later answer can't leak into the draft.
+  - **The rubric (EVALUATION §3.4):**
+    - Cites is checked in code;
+    - an LLM judge (`ReplyJudge`, prompt v1) scores grounded, correct and appropriate. It runs on llama3.1:8b through `LlmRequest.withModel`;
+    - an invalid draft fails all four.
+  - **The agreement check:**
+    - the command writes `review.md` without the judge's scores, and a form, `human-scores.csv`;
+    - `--replies.agreement` gives the agreement and Cohen's kappa for each criterion.
+  - **Results (llama3.2 drafts):**
+    - the judge passes 1 of 28 replies on all four criteria;
+    - the hand scores pass 2 of 28: grounded 0.679, cites 0.786, correct 0.179, appropriate 0.107;
+    - all 17 `NEEDS_INFO` drafts ask for a stack trace, even for feature requests;
+    - 6 of 30 drafts stayed invalid and 18 needed the retry. Two cited the issue's own number.
+  - **The judge isn't trusted:**
+    - agreement is 55%, 68% and 82%, with kappa 0.20, −0.15 and −0.07;
+    - all 10 Grounded disagreements come from the judge failing question-only drafts, against its own rubric.
+  - **Who scored by hand:** Claude Opus 5.5, with a reason for each reply. The author checked every score and changed none. The scores aren't blind: Claude had seen the judge's scores earlier in the session.
+  - **The question from P7.3:** the rule that the body and `citations` must agree failed once in 30 drafts, so it stays.
+  - **Left out:**
+    - a v2 reply prompt and a v2 judge prompt;
+    - rerunning the 2 judge calls that timed out.
+  - **Tests:**
+    - new: `ReplySetTests`, `ReplyJudgePromptTests` (golden file), `ReplyJudgeTests`, `ReplyEvalMetricsTests`, `ReplyAgreementTests`, `ReplyScoreFilesTests`;
+    - new cases in `KnowledgeBaseSearchTests` (as when opened, `answerOn`), `SpringAiLlmGatewayTests` (`withModel`), `ReplyDraftServiceTests` and `DatasetFilesTests`;
+    - `verify` makes no model call.
 
 ## Phase 8: Polish and launch (14–20 h)
 

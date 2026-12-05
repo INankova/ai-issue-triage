@@ -155,6 +155,33 @@ class SpringAiLlmGatewayTests {
     }
 
     @Test
+    void asksForAnotherModelWhenTheRequestNamesOne() {
+        // The reply eval (P7.4) has drafts judged by a bigger model than the one that wrote them.
+        ChatModel ollama = modelAnswering(
+                () -> pong(10, 1),
+                OllamaChatOptions.builder().model("llama3.2").temperature(0.0).build());
+
+        gateway(ollama, LOCAL).chat(REQUEST.withOutputSchema(SCHEMA).withModel("llama3.1:8b"));
+
+        ChatOptions options = prompts.getFirst().getOptions();
+        assertThat(options.getModel()).isEqualTo("llama3.1:8b");
+        assertThat(options.getTemperature()).isEqualTo(0.0); // the other configured options are kept
+        assertThat(((StructuredOutputChatOptions) options).getOutputSchema()).contains("\"answer\"");
+    }
+
+    @Test
+    void logsTheRequestedModelWhenTheCallFails() {
+        ChatModel down = modelAnswering(() -> {
+            throw new IllegalStateException("I/O error: Connection refused");
+        });
+
+        LlmException failure = catchThrowableOfType(
+                LlmException.class, () -> gateway(down, LOCAL).chat(REQUEST.withModel("llama3.1:8b")));
+
+        assertThat(loggedCall(failure.callId()).model()).isEqualTo("llama3.1:8b"); // not the configured llama3.2
+    }
+
+    @Test
     void sendsTheRequestWithoutTheSchemaWhenTheProviderCannotEnforceIt() {
         gateway(modelAnswering(() -> pong(10, 1)), LOCAL).chat(REQUEST.withOutputSchema(SCHEMA));
 

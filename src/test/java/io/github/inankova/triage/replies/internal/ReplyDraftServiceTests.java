@@ -3,6 +3,7 @@ package io.github.inankova.triage.replies.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -19,6 +20,7 @@ import io.github.inankova.triage.issues.IssueWriter;
 import io.github.inankova.triage.llm.LlmGateway;
 import io.github.inankova.triage.llm.LlmRequest;
 import io.github.inankova.triage.llm.LlmResponse;
+import io.github.inankova.triage.replies.DraftWithSources;
 import io.github.inankova.triage.replies.KnowledgeBase;
 import io.github.inankova.triage.replies.KnowledgeSource;
 import io.github.inankova.triage.replies.ReplyDraft;
@@ -237,6 +239,23 @@ class ReplyDraftServiceTests {
                 .containsExactly(
                         "INVALID_OUTPUT|-|the answer contains no JSON object|" + callId + "|2",
                         "DRAFT|STACK_OVERFLOW|-|-|0");
+    }
+
+    @Test
+    void draftsAsWhenTheIssueWasOpenedForTheEvalAndStoresNothing() {
+        // The reply eval (P7.4) drafts for past issues, so it may use only the answers that existed back then.
+        KnowledgeSource earlier = source(102, "Check the active profile.");
+        given(knowledge.findSourcesAsWhenOpened(REPO, 500, ReplyDraftService.SOURCES))
+                .willReturn(List.of(earlier));
+        answers.add("{\"kind\": \"ANSWER\", \"body\": \"See #102.\", \"citations\": [102]}");
+
+        DraftWithSources drafted = drafter.draftAsWhenOpened(REPO, 500);
+
+        assertThat(drafted.draft().status()).isEqualTo(Status.DRAFT);
+        assertThat(drafted.draft().sources()).containsExactly(102);
+        assertThat(drafted.sources()).containsExactly(earlier); // with their answers, for the judge
+        verify(knowledge, never()).findSources(any(), anyInt(), anyInt());
+        assertThat(storedRows()).isZero();
     }
 
     @Test
