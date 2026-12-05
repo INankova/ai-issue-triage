@@ -1,6 +1,7 @@
 package io.github.inankova.triage.web;
 
 import io.github.inankova.triage.issues.Category;
+import io.github.inankova.triage.replies.ReplyReviews;
 import io.github.inankova.triage.review.Reviews;
 import io.github.inankova.triage.triage.TriageFilter;
 import io.github.inankova.triage.triage.TriageResults;
@@ -15,7 +16,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 /**
  * The issues page and the issue detail page (ROADMAP P4.1, ADR-0006): server-rendered Thymeleaf views. The detail page
- * includes the review panel, whose actions {@link ReviewController} handles (P4.2). Sign-in comes in P4.5.
+ * includes the review panel, whose actions {@link ReviewController} handles (P4.2), and the reply panel, whose actions
+ * {@link ReplyController} handles (P7.3).
  */
 @Controller
 class IssuesController {
@@ -27,9 +29,12 @@ class IssuesController {
 
     private final Reviews reviews;
 
-    IssuesController(TriageResults results, Reviews reviews) {
+    private final ReplyReviews replies;
+
+    IssuesController(TriageResults results, Reviews reviews, ReplyReviews replies) {
         this.results = results;
         this.reviews = reviews;
+        this.replies = replies;
     }
 
     @GetMapping("/")
@@ -47,6 +52,9 @@ class IssuesController {
 
     @GetMapping("/issues/{number}")
     String detail(@PathVariable int number, Model model) {
+        // Set by ReplyController as a flash attribute when drafting failed without JavaScript. Spring puts flash
+        // attributes in the model; reading it from there, not from a request parameter, keeps the URL from setting it.
+        String replyError = (String) model.getAttribute("replyError");
         TriagedIssueDetail issue = results.find(REPO, number)
                 .orElseThrow(
                         () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No classification of #" + number));
@@ -54,6 +62,8 @@ class IssuesController {
         // The review panel: the decision on the newest classification, or the forms while there is none.
         model.addAttribute("decision", reviews.decisionFor(issue.latest().id()).orElse(null));
         model.addAttribute("categories", Category.values());
+        // The reply panel (P7.3): the newest reply draft, or the offer to draft one.
+        model.addAttribute("replyPanel", ReplyPanel.of(number, replies.newest(REPO, number), replyError));
         return "issues/detail";
     }
 

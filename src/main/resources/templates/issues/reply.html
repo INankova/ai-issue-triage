@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<!--
+  The reply panel of the issue page (ROADMAP P7.3). The issue page includes it; after an action, ReplyController returns
+  only this fragment, and htmx swaps it in place of the old panel. Everything it needs is in `replyPanel` (ReplyPanel).
+
+  The reply is model output about untrusted issue text, so every part of it goes through th:text (escaped), and
+  hx-disable stops htmx from reading hx-* attributes in it. The body is shown as the Markdown it is, the way it would
+  be pasted into GitHub; only a #number of a source becomes a link, and its address comes from the stored issue.
+  The forms show only to a signed-in reviewer (`canReview`); th:action adds the CSRF token to each.
+-->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<section th:fragment="panel" id="reply" class="card reply" hx-target="this" hx-swap="outerHTML"
+         th:with="panel=${replyPanel}, reply=${replyPanel.reply()}, draft=${replyPanel.reply()?.draft()}">
+    <h2>Suggested reply</h2>
+
+    <p th:if="${panel.error() != null}" class="error" th:text="${panel.error()}">The model call failed.</p>
+
+    <p th:if="${reply == null}" class="empty">No reply drafted yet.</p>
+
+    <th:block th:if="${reply != null}">
+        <p>
+            <span class="category" th:text="${draft.kind()} ?: 'NO VALID REPLY'">ANSWER</span>
+            <span class="status" th:classappend="${#strings.toLowerCase(draft.status())}"
+                  th:text="${draft.status()}">DRAFT</span>
+        </p>
+
+        <p th:if="${reply.issueChanged()}" class="warning">
+            The issue was edited after this draft, so the reply may answer text that is gone. Draft again, or reject it.
+        </p>
+
+        <p th:if="${draft.error() != null}" class="error">
+            The model's answer was not valid, even after one retry: <span th:text="${draft.error()}">no JSON</span>
+        </p>
+
+        <!-- One line on purpose: the text keeps its own line breaks, so the template must not add any. -->
+        <pre th:unless="${panel.body().empty}" class="reply-body" hx-disable><th:block th:each="part : ${panel.body()}"><a th:if="${part.href() != null}" th:href="${part.href()}" rel="noopener" th:text="${part.text()}">#101</a><th:block th:unless="${part.href() != null}" th:text="${part.text()}">Reply text</th:block></th:block></pre>
+
+        <th:block th:unless="${reply.sources().empty}">
+            <h3>Earlier issues the model was shown</h3>
+            <ol class="sources">
+                <li th:each="source : ${reply.sources()}">
+                    <a th:if="${source.htmlUrl() != null}" th:href="${source.htmlUrl()}" rel="noopener">
+                        <span class="muted" th:text="'#' + ${source.number()}">#101</span>
+                        <span th:text="${source.title()}">SERVER_PORT wins</span>
+                    </a>
+                    <span th:unless="${source.htmlUrl() != null}"
+                          th:text="'#' + ${source.number()} + ' (no longer stored)'">#777 (no longer stored)</span>
+                    <span th:if="${source.cited()}" class="cited">cited</span>
+                </li>
+            </ol>
+        </th:block>
+
+        <p class="when" th:if="${draft.model() != null}"
+           th:text="${draft.model()} + ', prompt ' + ${draft.promptVersion()} + ', ' + ${draft.attempts()} + ' attempt(s), drafted ' + ${@formats.utc(reply.createdAt())}">
+            llama3.2, prompt v1, 1 attempt(s), drafted 2026-12-05 12:00 UTC
+        </p>
+        <p class="when" th:if="${draft.model() == null}"
+           th:text="'Fixed template ' + ${draft.promptVersion()} + ', drafted ' + ${@formats.utc(reply.createdAt())}">
+            Fixed template stack-overflow-v1, drafted 2026-12-05 12:00 UTC
+        </p>
+
+        <p th:if="${draft.status().name() == 'APPROVED'}" class="message">
+            <span th:text="'Approved ' + ${@formats.utc(reply.decidedAt())} + '.'">Approved 2026-12-05 12:30 UTC.</span>
+            Not posted to GitHub: copy it into a comment on GitHub yourself.
+        </p>
+        <p th:if="${draft.status().name() == 'REJECTED'}" class="muted"
+           th:text="'Rejected ' + ${@formats.utc(reply.decidedAt())} + '.'">Rejected 2026-12-05 12:30 UTC.</p>
+    </th:block>
+
+    <p th:if="${!canReview and (reply == null or draft.status().name() == 'DRAFT')}" class="muted">
+        <a href="/login">Sign in</a> as a reviewer to draft, approve or reject a reply.
+    </p>
+
+    <div th:if="${canReview}" class="actions">
+        <th:block th:if="${reply != null and draft.status().name() == 'DRAFT'}">
+            <form th:unless="${reply.issueChanged()}" method="post"
+                  th:action="@{/issues/{n}/replies/{id}/approve(n=${panel.number()},id=${reply.id()})}"
+                  th:hx-post="@{/issues/{n}/replies/{id}/approve(n=${panel.number()},id=${reply.id()})}">
+                <button type="submit" class="primary">Approve</button>
+            </form>
+            <form method="post"
+                  th:action="@{/issues/{n}/replies/{id}/reject(n=${panel.number()},id=${reply.id()})}"
+                  th:hx-post="@{/issues/{n}/replies/{id}/reject(n=${panel.number()},id=${reply.id()})}">
+                <button type="submit">Reject</button>
+            </form>
+        </th:block>
+        <!-- Drafting takes about half a minute with the local model: htmx disables the button meanwhile, so a second
+             click can't start a second draft, and shows the indicator. -->
+        <form th:if="${reply == null or draft.status().name() != 'APPROVED'}" method="post"
+              th:action="@{/issues/{n}/replies(n=${panel.number()})}"
+              th:hx-post="@{/issues/{n}/replies(n=${panel.number()})}" hx-disabled-elt="find button">
+            <button type="submit" th:text="${reply == null} ? 'Draft a reply' : 'Draft again'">Draft a reply</button>
+            <span class="htmx-indicator muted">Drafting with the local model, about half a minute…</span>
+        </form>
+    </div>
+    <p th:if="${canReview and reply != null and draft.status().name() == 'DRAFT'}" class="muted">
+        Approving stores the reply as approved. Not posted to GitHub.
+    </p>
+</section>
+</body>
+</html>

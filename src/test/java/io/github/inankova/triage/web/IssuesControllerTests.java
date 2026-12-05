@@ -5,6 +5,11 @@ import static io.github.inankova.triage.issues.Category.DOCUMENTATION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 
+import io.github.inankova.triage.replies.ReplyDraft;
+import io.github.inankova.triage.replies.ReplyDraft.Status;
+import io.github.inankova.triage.replies.ReplyKind;
+import io.github.inankova.triage.replies.ReplyReviews;
+import io.github.inankova.triage.replies.StoredReply;
 import io.github.inankova.triage.review.Decision;
 import io.github.inankova.triage.review.ReviewDecision;
 import io.github.inankova.triage.review.Reviews;
@@ -28,8 +33,8 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 /**
- * The issues page and the issue detail page with its review panel, with the data stubbed (ROADMAP P4.1, P4.2). The
- * panel's forms show only to a signed-in reviewer (P4.5).
+ * The issues page and the issue detail page with its review and reply panels, with the data stubbed (ROADMAP P4.1,
+ * P4.2, P7.3). The panels' forms show only to a signed-in reviewer (P4.5).
  */
 @WebMvcTest(IssuesController.class)
 @Import({ViewFormats.class, SecurityConfiguration.class})
@@ -52,6 +57,9 @@ class IssuesControllerTests {
 
     @MockitoBean
     private Reviews reviews; // no decision unless a test stubs one: Mockito answers an empty Optional
+
+    @MockitoBean
+    private ReplyReviews replies; // no reply draft unless a test stubs one
 
     IssuesControllerTests(@Autowired MockMvcTester mvc) {
         this.mvc = mvc;
@@ -197,6 +205,46 @@ class IssuesControllerTests {
                 .contains("Corrected to")
                 .contains("2026-12-03 09:30 UTC")
                 .doesNotContain("hx-post");
+    }
+
+    @Test
+    @WithMockUser(roles = "REVIEWER")
+    void offersAReviewerToDraftAReplyWhileThereIsNone() {
+        given(results.find(REPO, 102)).willReturn(Optional.of(detail("Wrong default in the docs", "Body text")));
+
+        assertThat(mvc.get().uri("/issues/102").exchange())
+                .bodyText()
+                .contains("id=\"reply\"")
+                .contains("No reply drafted yet.")
+                .contains("hx-post=\"/issues/102/replies\"")
+                .contains("action=\"/issues/102/replies\""); // works without JavaScript too
+    }
+
+    @Test
+    void showsAVisitorTheNewestReplyDraftButNoActions() {
+        given(results.find(REPO, 102)).willReturn(Optional.of(detail("Wrong default in the docs", "Body text")));
+        ReplyDraft draft = new ReplyDraft(
+                102,
+                Status.DRAFT,
+                ReplyKind.NEEDS_INFO,
+                "Which Spring Boot version do you use?",
+                List.of(),
+                List.of(),
+                null,
+                3L,
+                "llama3.2",
+                "v1",
+                1);
+        given(replies.newest(REPO, 102))
+                .willReturn(Optional.of(
+                        new StoredReply(9, draft, List.of(), false, Instant.parse("2026-12-05T12:00:00Z"), null)));
+
+        assertThat(mvc.get().uri("/issues/102").exchange())
+                .bodyText()
+                .contains("Which Spring Boot version do you use?")
+                .contains("NEEDS_INFO")
+                .contains("Sign in")
+                .doesNotContain("/issues/102/replies");
     }
 
     @Test

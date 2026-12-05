@@ -20,8 +20,8 @@ import org.springframework.security.web.authentication.LoginUrlAuthenticationEnt
 
 /**
  * Who may do what (ROADMAP P4.5, DESIGN §13). Anyone may read every page except the admin pages under {@code /admin}
- * (P6.2), which are for reviewers only. Accepting or correcting a classification needs a signed-in reviewer and the
- * CSRF token, which Spring Security checks on every POST. Thymeleaf adds the token
+ * (P6.2), which are for reviewers only. Accepting or correcting a classification, and drafting, approving or rejecting
+ * a reply (P7.3), need a signed-in reviewer and the CSRF token, which Spring Security checks on every POST. Thymeleaf adds the token
  * to each form that uses {@code th:action}, and htmx sends it along with the form's fields. GitHub's webhook endpoint
  * is the exception: it takes anonymous POSTs without the token and checks their signature instead (P6.4).
  *
@@ -51,6 +51,13 @@ class SecurityConfiguration {
                         .requestMatchers("/error")
                         .permitAll()
                         .requestMatchers(HttpMethod.POST, "/issues/*/results/*/accept", "/issues/*/results/*/correct")
+                        .hasRole(REVIEWER)
+                        // Reply drafts (P7.3). Drafting calls the model, so anonymous visitors can't start it.
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/issues/*/replies",
+                                "/issues/*/replies/*/approve",
+                                "/issues/*/replies/*/reject")
                         .hasRole(REVIEWER)
                         // GitHub's webhook deliveries (P6.4). GitHub can't sign in, so the signature check decides.
                         .requestMatchers(HttpMethod.POST, GitHubWebhookController.PATH)

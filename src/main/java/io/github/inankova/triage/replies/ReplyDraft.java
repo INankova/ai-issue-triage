@@ -32,6 +32,10 @@ public record ReplyDraft(
         /** A valid draft that waits for a reviewer. */
         DRAFT,
         /** The model's answer stayed invalid after the retry, so there is nothing to review. */
-        INVALID_OUTPUT
+        INVALID_OUTPUT,
+        /** A reviewer approved it (P7.3). It is stored as approved, never posted to GitHub. */
+        APPROVED,
+        /** A reviewer rejected it (P7.3). */
+        REJECTED
     }
 }

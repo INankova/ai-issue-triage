@@ -15,9 +15,9 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 4. Review UI | 6 | 6 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 6 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 6 | 12–16 h |
-| 7. Suggested replies | 4 | 2 | 10–14 h |
+| 7. Suggested replies | 4 | 3 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **59** | **≈ 100–140 h** |
+| **Core total** | **68** | **60** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -761,8 +761,36 @@ Design: [DESIGN §10](DESIGN.md#10-suggested-replies-rag)
     - `ReplyParserTests`: a valid answer, made-up and unmentioned citations, links, a `NEEDS_INFO` with citations or without a question, wrong types, a too-long body and unreadable JSON.
     - `ReplyPromptTests`: the golden file `prompts/reply/v1-golden.txt`, with injected `</issue>` and `</answer>` tags escaped and a long answer cut; the text without sources; the retry message.
     - `ReplyDraftServiceTests` (PostgreSQL): `ANSWER` and `NEEDS_INFO` drafts, the retry, `INVALID_OUTPUT`, the template for `QUESTION` without a model call or a search, an unclassified issue, the stored rows and an unknown issue.
-- [ ] **P7.3 Review and approve replies** in the UI. Never auto-post.
+- [x] **P7.3 Review and approve replies** in the UI. Never auto-post.
   *Done when:* approval works and is tested.
+  *Done 2026-12-05:*
+  - **A "Suggested reply" panel on the issue page** shows the newest draft:
+    - its kind and status;
+    - the text as the Markdown it is, the way it would be pasted into GitHub;
+    - the earlier issues the model was shown, each linked to GitHub and marked when cited, so a reviewer can check the claims.
+  - **Model output never chooses a URL.** Only a `#number` of a source becomes a link, and the link is the stored issue's GitHub page (`ReplyPanel`). Everything else is escaped text.
+  - **A signed-in reviewer can draft, approve and reject**, through plain forms that htmx enhances, like the classification review. Anonymous visitors see drafts but can't start a model call (DESIGN §13).
+    - Drafting runs in the request, about half a minute with the local model; htmx disables the button meanwhile.
+    - A failed model call shows a short message; the details go to the log.
+  - **The rules** (`ReplyReviews` in the replies module):
+    - only the newest draft, and only once: a conditional `UPDATE … WHERE status = 'DRAFT'` lets the database pick the winner of two clicks;
+    - an invalid answer has nothing to decide;
+    - a draft of an issue edited since can be rejected but not approved, and the page warns about it.
+  - **V14** adds `decided_at`, with a CHECK that it is set exactly for `APPROVED` and `REJECTED`.
+  - **Approving only stores the decision.** Nothing is posted, and the page says so.
+  - **`DRAFT_REPLY` stays out of the pipeline:** a reviewer chooses which issues get a draft.
+  - **Left out:** editing a draft before approving it, and listing waiting drafts in the review queue.
+  - **Checked in the browser** with the real app, signed in as the reviewer:
+    - a visitor sees the draft of #43376 (the Stack Overflow template) with a sign-in hint and no buttons;
+    - drafting #43449 disabled the button and showed the indicator for about 40 s;
+    - the model's answer was invalid even after the retry: it named #41339 in the body but left it out of `citations`. The panel showed the error, the sources and "Draft again", and no Approve;
+    - "Draft again" gave the same invalid answer, because the local model runs at temperature 0. A new draft differs only after the issue, the sources or the prompt changed. **For P7.4:** check how often this rule fails, and whether citations should be taken from the body instead;
+    - approving the draft of #43376 stored `APPROVED` with `decided_at`, and the panel said it isn't posted.
+  - **Tests:**
+    - `ReplyReviewServiceTests` (PostgreSQL): the newest draft with its sources in order, a source no longer stored, approve and reject once, the newest only, another issue's draft, invalid output, an edited issue, and the CHECK constraint.
+    - `ReplyPanelTests`: which `#number`s become links.
+    - `ReplyControllerTests`: each action for htmx and without JavaScript, a failed model call without its details, refusals as 404 or 409, the warning for an edited issue, escaped markup.
+    - `SecurityTests`: each reply action needs the reviewer role and the CSRF token. `IssuesControllerTests`: the panel for a reviewer and for a visitor.
 - [ ] **P7.4 Reply eval:** a rubric (grounded, cites sources, correct, polite) on ~30 items, scored by an LLM judge with a manual agreement check.
   *Done when:* the numbers are in the experiment log.
 

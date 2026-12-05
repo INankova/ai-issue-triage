@@ -10,12 +10,15 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.never;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.authenticated;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.unauthenticated;
 
 import io.github.inankova.triage.evaluation.EvalRuns;
 import io.github.inankova.triage.jobs.JobAdmin;
 import io.github.inankova.triage.llm.LlmUsage;
+import io.github.inankova.triage.replies.ReplyDrafter;
+import io.github.inankova.triage.replies.ReplyReviews;
 import io.github.inankova.triage.review.Decision;
 import io.github.inankova.triage.review.ReviewAgreement;
 import io.github.inankova.triage.review.ReviewDecision;
@@ -32,6 +35,8 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -43,8 +48,8 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 /**
- * Who may do what (ROADMAP P4.5, P6.2): anyone may read every page but the admin pages; only a signed-in reviewer
- * may see those, or accept or correct, and only with the CSRF token. The reviewer's credentials come from configuration, which the environment variables
+ * Who may do what (ROADMAP P4.5, P6.2, P7.3): anyone may read every page but the admin pages; only a signed-in
+ * reviewer may see those, accept or correct, or draft, approve and reject replies, and only with the CSRF token. The reviewer's credentials come from configuration, which the environment variables
  * {@code TRIAGE_REVIEWER_USERNAME} and {@code TRIAGE_REVIEWER_PASSWORD} fill in.
  */
 @WebMvcTest(
@@ -55,7 +60,8 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
             DashboardController.class,
             LoginController.class,
             SimilarIssuesController.class,
-            JobsAdminController.class
+            JobsAdminController.class,
+            ReplyController.class
         })
 @Import({ViewFormats.class, SecurityConfiguration.class})
 @TestPropertySource(
@@ -88,6 +94,12 @@ class SecurityTests {
 
     @MockitoBean
     private JobAdmin jobs; // answers empty lists: no jobs
+
+    @MockitoBean
+    private ReplyDrafter drafter;
+
+    @MockitoBean
+    private ReplyReviews replies; // no reply draft: the panel offers to draft one
 
     SecurityTests(@Autowired MockMvcTester mvc) {
         this.mvc = mvc;
@@ -195,6 +207,35 @@ class SecurityTests {
                         .exchange())
                 .hasStatusOk();
         then(reviews).should().accept(REPO, 102, 7);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/issues/102/replies", "/issues/102/replies/9/approve", "/issues/102/replies/9/reject"})
+    void onlyAReviewerWithTheCsrfTokenMayDraftOrDecideOnAReply(String action) {
+        // Drafting calls the model, so an anonymous visitor must not be able to start it (DESIGN §13).
+        MvcTestResult anonymous = mvc.post().uri(action).with(csrf()).exchange();
+        assertThat(anonymous).hasStatus(HttpStatus.FOUND);
+        assertThat(anonymous.getResponse().getRedirectedUrl()).endsWith("/login");
+
+        assertThat(mvc.post()
+                        .uri(action)
+                        .with(user("alice").roles("VIEWER"))
+                        .with(csrf())
+                        .exchange())
+                .hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(mvc.post().uri(action).with(user("alice").roles("REVIEWER")).exchange())
+                .hasStatus(HttpStatus.FORBIDDEN); // no CSRF token
+        then(drafter).should(never()).draftAndSave(anyString(), anyInt());
+        then(replies).should(never()).approve(anyString(), anyInt(), anyLong());
+        then(replies).should(never()).reject(anyString(), anyInt(), anyLong());
+
+        assertThat(mvc.post()
+                        .uri(action)
+                        .with(user("alice").roles("REVIEWER"))
+                        .with(csrf())
+                        .exchange())
+                .hasStatus(HttpStatus.FOUND) // the form post is redirected back to the issue page
+                .hasRedirectedUrl("/issues/102");
     }
 
     @Test
