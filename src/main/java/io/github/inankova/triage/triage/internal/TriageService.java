@@ -7,6 +7,8 @@ import io.github.inankova.triage.triage.SavedTriage;
 import io.github.inankova.triage.triage.TriageClassifier;
 import io.github.inankova.triage.triage.TriageOutcome;
 import io.github.inankova.triage.triage.TriageStatus;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import java.time.Clock;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
@@ -38,19 +40,23 @@ class TriageService implements IssueTriage {
 
     private final Clock clock;
 
+    private final MeterRegistry meters;
+
     TriageService(
             IssueRepository issues,
             TriageClassifier classifier,
             ConfidenceRouter router,
             TriageResultReader reader,
             TriageResultWriter writer,
-            Clock clock) {
+            Clock clock,
+            MeterRegistry meters) {
         this.issues = issues;
         this.classifier = classifier;
         this.router = router;
         this.reader = reader;
         this.writer = writer;
         this.clock = clock;
+        this.meters = meters;
     }
 
     @Override
@@ -60,11 +66,23 @@ class TriageService implements IssueTriage {
         Optional<SavedTriage> reusable =
                 reader.findReusable(issue.getId(), issue.getContentHash(), classifier.promptVersion());
         if (reusable.isPresent()) {
-            return reusable.get();
+            return reusable.get(); // no model call, so nothing to time
         }
-        TriageOutcome outcome = classifier.classify(issue.getTitle(), issue.getBody());
-        TriageStatus status = router.route(outcome);
-        long id = writer.save(issue.getId(), issue.getContentHash(), outcome, status, clock.instant());
-        return new SavedTriage(id, issue.getId(), status, outcome, false);
+        // triage.duration (DESIGN §15, P8.1): from the model call to the saved result, by the status it got, or ERROR
+        // when the call failed. The tag is only known at the end, so the time is taken with a sample.
+        Timer.Sample sample = Timer.start(meters);
+        String result = "ERROR";
+        try {
+            TriageOutcome outcome = classifier.classify(issue.getTitle(), issue.getBody());
+            TriageStatus status = router.route(outcome);
+            result = status.name();
+            long id = writer.save(issue.getId(), issue.getContentHash(), outcome, status, clock.instant());
+            return new SavedTriage(id, issue.getId(), status, outcome, false);
+        } finally {
+            sample.stop(Timer.builder("triage.duration")
+                    .description("Time to classify one issue and save the result, by the status it got")
+                    .tag("status", result)
+                    .register(meters));
+        }
     }
 }

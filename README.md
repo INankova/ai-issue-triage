@@ -19,7 +19,9 @@ A Spring Boot service that triages GitHub issues for a large open-source project
 > - Reply drafts cite only the earlier issues the model was shown, or ask what is missing; a question gets a Stack Overflow redirect. Every draft is validated, and a reviewer drafts, approves or rejects it on the issue page. Nothing is ever posted.
 > - The replies are measured on 30 answered issues with a rubric, scored by an LLM judge and checked against hand scores.
 >
-> Phase 8 (polish and launch) is next. Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
+> - Metrics for Prometheus, an optional Grafana dashboard, and log lines that name their job and issue.
+>
+> Phase 8 (polish and launch) is under way. Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## What it does
 
@@ -199,6 +201,30 @@ It is off by default for two reasons:
 - **Every changed issue queues work for Ollama.** The first sync after a long break can find hundreds of them.
 
 Each repository needs an import first; one without stored issues is skipped with a warning in the log. The schedule (`triage.sync.cron`) and the repositories are in `application.yml`.
+
+### Metrics, logs and dashboards (optional)
+
+While the app runs with the default `local` profile, its metrics are at:
+
+- http://localhost:8080/actuator/metrics, to browse them;
+- http://localhost:8080/actuator/prometheus, for Prometheus.
+
+They include the time to triage an issue, the jobs waiting by type, failed job tries, LLM tokens and cost, the GitHub requests left this hour and the circuit breakers. Spring AI adds its own timings of each model call (`gen_ai.client.*`). The list is in [DESIGN §15](docs/DESIGN.md#15-observability).
+
+For dashboards, start Prometheus and Grafana next to the app, then open http://localhost:3000:
+
+```powershell
+docker compose --profile observability up -d
+```
+
+The first start downloads the two images. Grafana opens the "AI Issue Triage" dashboard without a sign-in, and it is reachable from this machine only. Stop the two with `docker compose stop prometheus grafana`. Don't use `docker compose down` here: it also removes the PostgreSQL container, and its data with it.
+
+Each log line of a background job starts with `[jobId,issue]`, such as `[42,spring-projects/spring-boot#43481]`. For JSON logs, with the same two values as fields:
+
+```powershell
+$env:LOGGING_STRUCTURED_FORMAT_CONSOLE = "ecs"
+.\mvnw.cmd spring-boot:run
+```
 
 ### Switching on a hosted model (optional, costs money)
 

@@ -5,6 +5,7 @@ import io.github.inankova.triage.issues.IssueJobPayload;
 import io.github.inankova.triage.issues.IssueRepository;
 import io.github.inankova.triage.jobs.Job;
 import io.github.inankova.triage.jobs.JobHandler;
+import io.github.inankova.triage.jobs.JobLogContext;
 import io.github.inankova.triage.similarity.DuplicateDetector;
 import org.springframework.stereotype.Component;
 
@@ -46,6 +47,7 @@ class DuplicateCheckJob implements JobHandler {
         long issueId = IssueJobPayload.fromJson(job.payload()).issueId();
         Issue issue = issues.findById(issueId)
                 .orElseThrow(() -> new IllegalStateException("Issue " + issueId + " isn't stored"));
+        JobLogContext.putIssue(issue.getRepo(), issue.getNumber());
         detector.check(issue.getRepo(), issue.getNumber());
     }
 }

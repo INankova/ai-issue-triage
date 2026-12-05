@@ -1,0 +1,8 @@
+# Grafana loads the dashboards in this folder at startup (P8.1).
+apiVersion: 1
+
+providers:
+  - name: ai-issue-triage
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

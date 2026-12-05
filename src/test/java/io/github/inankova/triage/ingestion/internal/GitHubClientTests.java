@@ -250,6 +250,24 @@ class GitHubClientTests {
     }
 
     @Test
+    void remembersHowManyRequestsGitHubStillAllowsFromEachAnswer() {
+        github.expect(requestTo(FIRST_PAGE))
+                .andRespond(withSuccess(fixture("issues-page-2.json"), MediaType.APPLICATION_JSON)
+                        .header("x-ratelimit-remaining", "4999"));
+        github.expect(requestTo(FIRST_PAGE))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND).header("x-ratelimit-remaining", "4998"));
+        GitHubClient client = client("test-token");
+        assertThat(client.rateLimitRemaining()).isEmpty(); // GitHub hasn't answered yet
+
+        client.fetchIssues(REPO, 500);
+        assertThat(client.rateLimitRemaining()).hasValue(4999);
+
+        assertThatThrownBy(() -> client.fetchIssues(REPO, 500)).isInstanceOf(GitHubApiException.class);
+        assertThat(client.rateLimitRemaining()).hasValue(4998); // an error answer counts too
+        github.verify();
+    }
+
+    @Test
     void rejectsARepoThatIsNotOwnerSlashName() {
         GitHubClient client = client("test-token");
 

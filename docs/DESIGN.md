@@ -550,6 +550,20 @@ The default model is **chosen by the eval** (quality vs. cost vs. latency, P3.7)
 - Actuator health checks, including the database.
 - Structured logs with a correlation ID (job ID and issue number).
 - Optional Grafana through a Docker Compose profile.
+- **As built (P8.1):**
+  - **Where each metric comes from:**
+    - `triage.duration` is a timer in `TriageService`, from the model call to the saved result, tagged with the status the result got, or `ERROR` when the call failed. A reused result has no model call and isn't timed. Histogram buckets let Prometheus work out p50 and p95.
+    - `jobs.failed` is counted by the workers (`JobDispatcher`), tagged with the job type and `outcome`: `retry` or `dead`.
+    - `jobs.queue.depth` is a gauge of the pending and running jobs of each type (`JobQueueMetrics`). It is read from the job table every 30 seconds, not on every scrape, so frequent scraping doesn't load the database.
+    - `github.ratelimit.remaining` keeps the `x-ratelimit-remaining` header of GitHub's last answer (`GitHubRateLimitMetrics`). It is NaN until GitHub has answered, because 0 would mean the limit is used up.
+    - `llm.tokens` and `llm.cost.usd` come from the gateway (P3.8), and the `resilience4j.*` metrics from P6.5.
+  - **Spring AI's observations need no code.** With Actuator on the classpath they give `gen_ai.client.operation` (the time of each call) and `gen_ai.client.token.usage`. Logging the prompt and the answer stays off (`spring.ai.chat.observations.log-*`), because both contain issue text.
+  - **Who sees the metrics:** `/actuator/metrics` and `/actuator/prometheus` are exposed only in the `local` profile. Any other profile shows `/actuator/health` only. P8.2 and P8.4 decide what the public demo shows.
+  - **The correlation ID:**
+    - The workers put the job id into SLF4J's MDC before a handler runs and clear the MDC afterwards. A handler adds the issue once it has loaded it (`JobLogContext`).
+    - The console shows `[jobId,issue]` (`logging.pattern.correlation`), and lines outside a job stay unchanged.
+    - JSON logs (`LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`) carry the two as fields. Spring Boot formats them; no code was needed.
+  - **Grafana:** the `observability` compose profile starts Prometheus, which scrapes the app on the host, and Grafana with the Prometheus data source and an "AI Issue Triage" dashboard already set up. Both listen on 127.0.0.1 only, and Grafana opens without a sign-in.
 
 ## 16. Testing strategy
 

@@ -7,6 +7,7 @@ import io.github.inankova.triage.issues.IssueState;
 import io.github.inankova.triage.issues.IssueTextChanged;
 import io.github.inankova.triage.jobs.Job;
 import io.github.inankova.triage.jobs.JobHandler;
+import io.github.inankova.triage.jobs.JobLogContext;
 import io.github.inankova.triage.jobs.JobQueue;
 import io.github.inankova.triage.similarity.IssueEmbeddings;
 import java.util.List;
@@ -69,6 +70,7 @@ class EmbedJob implements JobHandler {
         long issueId = IssueJobPayload.fromJson(job.payload()).issueId();
         Issue issue = issues.findById(issueId)
                 .orElseThrow(() -> new IllegalStateException("Issue " + issueId + " isn't stored"));
+        JobLogContext.putIssue(issue.getRepo(), issue.getNumber());
         boolean embeddedAlready = store.find(issueId)
                 .filter(stored -> stored.contentHash().equals(issue.getContentHash()))
                 .isPresent();
