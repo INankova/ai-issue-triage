@@ -77,6 +77,17 @@ class IssueWriterTests {
     }
 
     @Test
+    void dropsNulCharactersThatPostgresCannotStoreAndHashesWhatIsStored() {
+        writer.upsert(snapshot("Startup\u0000 fails", "Steps\u0000 to reproduce", List.of("type: bug")));
+
+        assertThat(column("title")).isEqualTo("Startup fails");
+        assertThat(column("body")).isEqualTo("Steps to reproduce");
+        // The same hash as without the NULs: the hash is of the text that is stored.
+        assertThat(column("content_hash"))
+                .isEqualTo("5c936f11c23cf1433b9704b113399ee28fe5e466169f442c67426643b215a166");
+    }
+
+    @Test
     void announcesANewIssueAndAChangedTextButNotAnUnchangedOne(@Autowired ApplicationEvents events) {
         // The pipeline (P6.3) starts from this event, so a resync that changes only labels must not start it again.
         UpsertedIssue inserted = writer.upsert(snapshot("Startup fails", "Steps to reproduce", List.of("type: bug")));

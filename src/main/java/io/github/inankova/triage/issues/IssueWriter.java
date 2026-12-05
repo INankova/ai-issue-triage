@@ -2,6 +2,7 @@ package io.github.inankova.triage.issues;
 
 import static io.github.inankova.triage.issues.SqlTimestamps.utc;
 
+import io.github.inankova.triage.shared.PostgresText;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -63,13 +64,16 @@ public class IssueWriter {
      */
     @Transactional
     public UpsertedIssue upsert(IssueSnapshot issue) {
-        String contentHash = ContentHash.of(issue.title(), issue.body());
+        // The hash is of the text as stored, so it is the text the model reads.
+        String title = PostgresText.withoutNul(issue.title());
+        String body = PostgresText.withoutNul(issue.body());
+        String contentHash = ContentHash.of(title, body);
         UpsertedIssue upserted = jdbc.sql(UPSERT)
                 .param("githubId", issue.githubId())
                 .param("repo", issue.repo())
                 .param("number", issue.number())
-                .param("title", issue.title())
-                .param("body", issue.body())
+                .param("title", title)
+                .param("body", body)
                 .param("state", issue.state().name())
                 .param("stateReason", issue.stateReason())
                 .param("labels", issue.labels().toArray(new String[0])) // becomes a PostgreSQL text[]

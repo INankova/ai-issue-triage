@@ -15,9 +15,9 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 4. Review UI | 6 | 6 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 6 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 6 | 12–16 h |
-| 7. Suggested replies | 4 | 0 | 10–14 h |
+| 7. Suggested replies | 4 | 1 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **57** | **≈ 100–140 h** |
+| **Core total** | **68** | **58** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -708,8 +708,34 @@ Design: [DESIGN §11](DESIGN.md#11-background-processing), [ADR-0005](adr/0005-p
 
 Design: [DESIGN §10](DESIGN.md#10-suggested-replies-rag)
 
-- [ ] **P7.1 Knowledge base:** resolved issues with maintainer answers, embedded; optionally a few chunked reference-doc pages.
+- [x] **P7.1 Knowledge base:** resolved issues with maintainer answers, embedded; optionally a few chunked reference-doc pages.
   *Done when:* the sources are stored and searchable.
+  *Done 2026-12-05 ([ADR-0013](adr/0013-knowledge-base-reuses-issue-embeddings.md)):*
+  - **A source** is a closed issue and what its maintainers answered: the comments by `MEMBER`s and `OWNER`s other than the issue's author, oldest first. `COLLABORATOR` is left out: in spring-boot the only one is the automation account, and its comments are reminders, not answers.
+  - **Which issues are checked:** closed issues with comments, except automation (dependency upgrades, forward and back ports), pointers to another issue (duplicates, superseded) and issues opened by bots. That is about 4,700 of the 20,000 imported issues, one GitHub request each.
+  - **The `knowledge` command:**
+    - it fetches the comments (`IssueCommentSync` in ingestion) and stores one `knowledge_source` row per checked issue, with its answer or null;
+    - it continues where it stopped, and an issue updated since its check is checked again;
+    - a deleted issue (410) or one moved out of sight (404) counts as having no comments, so one of them can't stop a build of thousands.
+  - **Embedded through the issues' own vectors:** `KnowledgeBase.findSources` matches a new issue with earlier questions in `issue_embedding`. It returns the answers of the nearest answered, still-closed issues, never the issue itself. There is no second set of vectors to build or keep fresh.
+  - **Left out:** the reference-doc pages (optional) and hybrid search. The reply eval (P7.4) will show whether replies need them.
+  - **The real build** checked all 6,373 closed issues with comments:
+    - 1,659 were left out by the rules, without a request;
+    - 4,714 were fetched, at about 0.35 s a request, so the whole build takes about half an hour;
+    - 3,841 of them (81%) have a maintainer answer, and every one has an embedding. An answer is 574 characters at the median and 2,253 at the 90th percentile.
+    - For the newest open issue, the five nearest sources have similarities of 0.56 to 0.64, and the query plan uses the HNSW index.
+  - **Lesson from the real build:**
+    - The first full run stopped after 1,319 issues. A comment on #45972 holds a NUL character (U+0000), which PostgreSQL's `text` type can't store.
+    - The comment writer is from P1.6; until now it had seen only the comments of 643 duplicates.
+    - Fix: `PostgresText.withoutNul` (shared) in every writer of GitHub text: issues, comments and answers. The content hash is of the text as stored.
+  - **Tests:**
+    - `KnowledgeBaseBuilderTests`: what is fetched and stored, which issues cost no request, a second build fetches nothing, a changed issue is checked again, the limit.
+    - `KnowledgeBaseSearchTests`:
+      - sources come nearest first, with their answers;
+      - unanswered, unchecked, reopened and other-repository issues are never found, nor the issue itself;
+      - the search finds the sources through the HNSW index even when the 50 nearest issues aren't sources.
+    - `MaintainerAnswerTests`, `KnowledgeSourceRulesTests` and `IssueCommentSyncTests`.
+    - NUL characters: `IssueWriterTests`, `IssueDiscussionWriterTests` and `KnowledgeBaseBuilderTests`, each red with PostgreSQL's error before the fix.
 - [ ] **P7.2 Reply drafting:** grounding and citation rules, the Stack Overflow redirect template for `QUESTION`, and specific follow-up questions for `needsInfo`.
   *Done when:* outputs are validated and every citation must come from the retrieved sources.
 - [ ] **P7.3 Review and approve replies** in the UI. Never auto-post.

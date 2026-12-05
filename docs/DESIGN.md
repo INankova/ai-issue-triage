@@ -91,6 +91,7 @@ The key sub-decisions are recorded as ADRs:
 | [0010](adr/0010-default-local-model.md) | `llama3.2` (3B) stays the default local model: 1B is unusable, 8B is no better and 2.7× slower |
 | [0011](adr/0011-embedding-model.md) | all-MiniLM-L6-v2 (ONNX) stays the embedding model, and the duplicate judge reads 10 candidates |
 | [0012](adr/0012-resilience4j-circuit-breakers-and-rate-limits.md) | Circuit breakers and rate limiters from Resilience4j around chat calls and GitHub requests; timeouts stay in the HTTP clients |
+| [0013](adr/0013-knowledge-base-reuses-issue-embeddings.md) | The knowledge base for suggested replies stores the maintainers' answers and searches with the issues' own embeddings |
 
 ## 6. Architecture
 
@@ -177,6 +178,7 @@ All schema changes go through Flyway migrations (`src/main/resources/db/migratio
 | `llm_call` | `id`, `purpose`, `provider`, `model`, `prompt_version`, `input_tokens`, `output_tokens`, `cost_usd`, `latency_ms`, `status`, `error`, `created_at` | Audit trail and the source of every cost number |
 | `triage_result` | `id`, `issue_id`, `content_hash`, `llm_call_id`, `prompt_version`, `model`, `category`, `is_regression`, `confidence`, `rationale`, `status`, `error`, `attempts`, `created_at` | `status`: `AUTO_ACCEPTED`, `NEEDS_REVIEW` or `INVALID_OUTPUT`. An `INVALID_OUTPUT` row has only `error`; a valid one has every answer field. `attempts` is 2 when the retry was needed. `content_hash` is the issue's at classification time: an unchanged issue reuses its valid result (P3.8). `needs_info` comes back with its ground truth (P3.2) |
 | `duplicate_candidate` | `id`, `issue_id`, `candidates integer[]`, `status`, `duplicate_of_issue_id`, `confidence`, `rationale`, `error`, `llm_call_id`, `prompt_version`, `model`, `attempts`, `created_at` | One row per duplicate check (P5.5), not one per candidate as first planned: the judge answers once for all candidates, so its confidence and rationale belong to the check. `candidates` holds the issue numbers it was shown, nearest first. `status`: `DUPLICATE` (then `duplicate_of_issue_id` names the original), `NOT_DUPLICATE` or `INVALID_OUTPUT` (then only `error`) |
+| `knowledge_source` | `issue_id`, `answer`, `checked_at` | One row per checked closed issue (P7.1). `answer` is the maintainers' comments, or null if none, which keeps the issue out of the search. An issue updated since `checked_at` is checked again. No vector column: the search uses the issue's vector in `issue_embedding` (ADR-0013) |
 | `reply_draft` | `id`, `issue_id`, `llm_call_id`, `body_markdown`, `citations jsonb`, `status`, `created_at` | `status`: `DRAFT`, `APPROVED` or `REJECTED` |
 | `review_decision` | `id`, `triage_result_id` (unique), `decision`, `corrected_category`, `created_at` | `decision`: `ACCEPT` or `CORRECT`; only a correction has `corrected_category`. One decision per classification, on the newest one (P4.2). A real foreign key instead of the planned `target_type`/`target_id` pair, so the database checks the reference; duplicate and reply reviews get their own column when they come. `reviewer` comes with sign-in (P4.5) |
 | `job` | `id`, `type`, `payload jsonb`, `status`, `attempts`, `max_attempts`, `run_after`, `locked_by`, `locked_at`, `last_error`, `idempotency_key` (unique), `created_at`, `updated_at` | See §11 |
@@ -187,6 +189,7 @@ erDiagram
     issue ||--o| ground_truth : "has"
     issue ||--o{ issue_comment : "has"
     issue ||--o| issue_embedding : "has"
+    issue ||--o| knowledge_source : "has"
     issue ||--o{ triage_result : "gets"
     issue ||--o{ duplicate_candidate : "gets"
     issue ||--o{ reply_draft : "gets"
@@ -343,6 +346,17 @@ The design is two-stage: cheap retrieval first, an expensive judgement only on a
   - If the sources don't answer the question, say what information is missing (the `needsInfo` template).
   - For the `QUESTION` category, write a polite redirect to Stack Overflow, which mirrors what the maintainers actually do.
 - **Output:** markdown plus a list of citations, with status `DRAFT`. Only a human can approve a draft. "Posting" means storing it as approved. Real posting through a GitHub App, on a sandbox repo only, is a stretch goal.
+- **As built (P7.1, [ADR-0013](adr/0013-knowledge-base-reuses-issue-embeddings.md)): the knowledge base.**
+  - **A source** is a closed issue and what its maintainers answered: the comments by `MEMBER`s and `OWNER`s other than the issue's author, oldest first (`MaintainerAnswer`). `COLLABORATOR` is left out: in spring-boot the only one is the automation account, whose comments are reminders.
+  - **Which issues are checked:** closed issues with comments, except automation (dependency upgrades, forward and back ports), pointers to another issue (duplicates, superseded) and issues opened by bots (`KnowledgeSourceRules`). That is 4,714 of the 20,000 imported issues, one GitHub request each; 3,841 of them have a maintainer answer.
+  - **Stored in `knowledge_source`** (§7): one row per checked issue, answered or not. The `knowledge` command builds it. A stopped build continues where it stopped, and an issue updated on GitHub since its check is checked again.
+  - **Search** (`KnowledgeBase.findSources`): the nearest answered, still-closed issues of the same repository, never the issue itself. Issues are compared by their own embeddings (ADR-0013): a new issue is a question, so it is matched with earlier questions. One SQL query uses the HNSW index with iterative scanning, like the similar-issues search (§9).
+  - **Not done yet:**
+    - the reference-doc pages (optional);
+    - keeping the knowledge base fresh from the pipeline: new comments on a closed issue reach it on the next `knowledge` run;
+    - hybrid search.
+  - **Text from GitHub may hold NUL characters** (U+0000), which PostgreSQL's `text` type can't store. Every writer of GitHub text drops them first (`PostgresText.withoutNul`); the first full build stopped on one.
+  - **Limit for the reply eval (P7.4):** the search may return an answer written after the issue was opened. That is right for a live reply, but in an eval on past issues it leaks the future. P7.4 should leave such sources out.
 
 ## 11. Background processing
 
