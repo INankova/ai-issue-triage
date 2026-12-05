@@ -49,6 +49,7 @@ Fill these in as they become available.
 | Embed every stored issue that has no embedding from its current text (local ONNX model, $0; ~7 min for 20,000; resumable) | `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=embed"` |
 | Retrieval eval of the embedding model on the duplicate pairs (recall@k, MRR; report in `eval-output/`; ~8 min with ONNX) | `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval-retrieval"`, nomic variant in [docs/EVALUATION.md](docs/EVALUATION.md) §8 |
 | Eval the duplicate judge on 50 duplicates + 50 non-duplicates (real Ollama calls, $0, ~40 min; `--duplicates.skip` for a tuning sample) | `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval-duplicates,local"`, more in [docs/EVALUATION.md](docs/EVALUATION.md) §8 |
+| Receive GitHub webhooks locally (a sandbox repo, smee.io and `TRIAGE_WEBHOOK_SECRET`) | see README, "Receiving GitHub webhooks" |
 | Export reviewed labels as feedback data (dev and test issues held out; report in `eval-output/`) | `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=review-export"` |
 | Import earlier eval runs into `eval_run` for the dashboard (safe to repeat) | `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval-import"` |
 | Eval the local model on the dev-50 subset (real Ollama calls, $0, ~5 min; the test split takes ~40 min) | `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval,local" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-dev-50 --eval.classifier=llm --triage.classification.prompt-version=v1"` |

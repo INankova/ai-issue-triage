@@ -45,6 +45,8 @@ class IssueSyncTests {
     private static final String CHANGES_SINCE_NEWEST_UPDATE = "https://api.github.com/repos/spring-projects/spring-boot"
             + "/issues?state=all&sort=updated&direction=asc&since=2026-11-27T10:46:48Z&per_page=100";
 
+    private static final String ONE_ISSUE = "https://api.github.com/repos/spring-projects/spring-boot/issues/52951";
+
     private final RestClient.Builder builder = RestClient.builder();
 
     private final MockRestServiceServer github =
@@ -98,6 +100,35 @@ class IssueSyncTests {
         assertThat(hashOf(52939)).isNotEqualTo(editedHashBefore);
         assertThat(hashOf(52951)).isEqualTo(untouchedHashBefore);
         github.verify();
+    }
+
+    @Test
+    void syncsOneIssueAsGitHubHasItNow() {
+        // What a webhook delivery leads to (P6.4): the issue is read again, so an old delivery can't store old text.
+        github.expect(requestTo(ONE_ISSUE))
+                .andRespond(withSuccess(fixture("issue-52951.json"), MediaType.APPLICATION_JSON));
+
+        boolean stored = sync.syncIssue(REPO, 52951);
+
+        assertThat(stored).isTrue();
+        assertThat(jdbc.sql("SELECT title FROM issue WHERE number = 52951")
+                        .query(String.class)
+                        .single())
+                .isEqualTo("Example title for #52951");
+        github.verify();
+    }
+
+    @Test
+    void skipsAPullRequestWhenSyncingOneIssue() {
+        // GitHub answers for a pull request's number too; only pull requests carry pull_request.
+        String pullRequest = fixtureText("issue-52951.json")
+                .replaceFirst(
+                        "\\{",
+                        "{\"pull_request\": {\"url\": \"https://api.github.com/repos/spring-projects/spring-boot/pulls/52951\"},");
+        github.expect(requestTo(ONE_ISSUE)).andRespond(withSuccess(pullRequest, MediaType.APPLICATION_JSON));
+
+        assertThat(sync.syncIssue(REPO, 52951)).isFalse();
+        assertThat(rowCount()).isZero();
     }
 
     @Test

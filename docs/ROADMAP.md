@@ -14,10 +14,10 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 3. LLM classification ⭐ | 9 | 9 | 14–18 h |
 | 4. Review UI | 6 | 6 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 6 | 14–18 h |
-| 6. Jobs, webhooks, resilience | 6 | 3 | 12–16 h |
+| 6. Jobs, webhooks, resilience | 6 | 4 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **54** | **≈ 100–140 h** |
+| **Core total** | **68** | **55** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -619,8 +619,33 @@ Design: [DESIGN §11](DESIGN.md#11-background-processing), [ADR-0005](adr/0005-p
     - `IssueWriterTests`: the event for a new issue and a changed title, not for a label change.
     - `ClassifyJobTests`, `PipelineJobsTests`: which issues are queued, with which keys, and what each handler runs, including the skipped model call when a job runs twice.
     - `IssueJobPayloadTests`: the JSON both ways, with PostgreSQL's `jsonb` spacing.
-- [ ] **P6.4 Webhook endpoint:** HMAC SHA-256 verification with a constant-time comparison, deduplication by delivery ID, and a `202` response after enqueueing. Try it with smee.io against your own sandbox repo.
+- [x] **P6.4 Webhook endpoint:** HMAC SHA-256 verification with a constant-time comparison, deduplication by delivery ID, and a `202` response after enqueueing. Try it with smee.io against your own sandbox repo.
   *Done when:* unit tests cover valid, invalid and missing signatures, and you've seen one real delivery arrive.
+  *Done 2026-12-05:*
+  - **`POST /webhooks/github`** (`GitHubWebhookController` in `web`) passes the headers and the raw body to `GitHubWebhooks` (`ingestion`). The body stays raw bytes, because the signature is computed over exactly those.
+  - **Signature:** `X-Hub-Signature-256` is checked first: HMAC-SHA256 of the body with `TRIAGE_WEBHOOK_SECRET`, compared with `MessageDigest.isEqual` in constant time. Without a secret every delivery is refused.
+  - **A delivery is a signal, not data:**
+    - an `issues` event with `opened`, `edited`, `reopened`, `closed`, `labeled` or `unlabeled` queues `SYNC_ISSUE`;
+    - its handler reads the issue from GitHub again (new `GitHubClient.fetchIssue`, with the same rate-limit waits and retries) and upserts it through `IssueSync.syncIssue`;
+    - the upsert starts the P6.3 pipeline if the text is new. A late or repeated delivery can't store older text.
+  - **Deduplication by delivery ID:** the job's idempotency key is `github-delivery:{X-GitHub-Delivery}`, so a delivery GitHub sends again queues nothing. No table of its own.
+  - **Answers:** `202` queued (or queued before), `204` for `ping` and other events or actions, `401` for a missing or invalid signature, `400` for a signed body it can't read.
+  - **Security:** the endpoint is the one POST open to anonymous requests without a CSRF token; the signature stands in for both.
+  - **A real delivery**, from a sandbox repository through smee.io (README, "Receiving GitHub webhooks"):
+    - `ping` got `204`;
+    - opening issue #1 got `202`;
+    - `SYNC_ISSUE`, `EMBED` and `CLASSIFY` all ended `DONE`.
+    - GitHub also sent an action the docs didn't list, `status_changed`, which got `204` like any action we don't sync.
+  - **It found a bug from P5.3:** the similar-issues search didn't keep to the issue's repository.
+    - For the sandbox issue it picked spring-boot issues as candidates, and the duplicate judge, which looks candidates up in the issue's own repository, failed with a `NullPointerException`.
+    - The search now compares only issues of the same repository. `SimilarIssueSearchTests` failed without the fix, and the index test still passes.
+    - After the fix the job's next try ended `DONE`, with no candidates, since the sandbox has no earlier issue.
+  - **Tests:**
+    - `WebhookSignatureTests`: the example from GitHub's guide passes; a changed digit, another secret, another body, a missing header, a wrong prefix and a blank secret don't.
+    - `GitHubWebhookReceiverTests`: the job and key for each synced action, duplicates, ignored events and actions, refused signatures, no secret, unreadable bodies.
+    - `GitHubWebhookControllerTests`: the exact bytes and headers passed on without sign-in or CSRF token, and each outcome's status.
+    - **`GitHubWebhookIntegrationTests`**, through the whole app: the same signed delivery twice gives `202` twice and one `SYNC_ISSUE` job; a forged one gets `401`.
+    - `GitHubClientTests`, `GitHubClientRetryTests`, `IssueSyncTests`, `SyncIssueJobTests`: fetching one issue (404, rate limit, retry) and syncing it, a pull request skipped.
 - [ ] **P6.5 Resilience4j:** timeouts, a rate limiter and a circuit breaker around the LLM and GitHub calls, with metrics.
   *Done when:* fault-injection tests pass.
 - [ ] **P6.6 Scheduled incremental sync** as a fallback for missed webhooks.

@@ -11,7 +11,9 @@ A Spring Boot service that triages GitHub issues for a large open-source project
 > - Reviewed labels can be exported as feedback data, never mixed into a test set.
 > - All 20,000 issues are embedded in process, and an issue's page shows its most similar earlier issues. The retrieval, the duplicate judge, a kNN baseline and few-shot prompting are all measured.
 >
-> Background jobs, webhooks and resilience (Phase 6) are next. Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
+> - Background jobs carry a new or edited issue from the upsert to its embedding, classification and duplicate check, and a signed GitHub webhook starts the same pipeline.
+>
+> Resilience and the scheduled sync (the rest of Phase 6) are next. Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## What it does
 
@@ -124,6 +126,41 @@ $env:TRIAGE_REVIEWER_PASSWORD = "<a password of your choice>"
 ```
 
 The password is hashed with BCrypt at startup and never logged. Every review action also needs the CSRF token, which each form carries.
+
+### Receiving GitHub webhooks (optional)
+
+The app takes GitHub `issues` deliveries at `POST /webhooks/github`. It checks their signature, queues a job and answers `202` at once. The job reads the issue from GitHub again and stores it, which starts the pipeline if the text is new: embedding, classification and the duplicate check, with real Ollama calls. Without `TRIAGE_WEBHOOK_SECRET` every delivery is refused with `401`.
+
+You can't add a webhook to spring-projects/spring-boot, so try it with a public sandbox repository of your own. [smee.io](https://smee.io/) forwards GitHub's deliveries to your machine:
+
+1. Open [smee.io](https://smee.io/), choose **Start a new channel** and copy its URL.
+2. Make a random secret:
+
+   ```powershell
+   $bytes = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes); ($bytes | ForEach-Object { $_.ToString("x2") }) -join ""
+   ```
+
+3. In the sandbox repository, open **Settings → Webhooks → Add webhook**:
+   - **Payload URL:** the smee.io channel URL;
+   - **Content type:** `application/json` (form data is refused with `400`);
+   - **Secret:** the secret from step 2;
+   - **Which events:** *Let me select individual events*, then only **Issues**.
+4. Forward the channel to the app (needs Node.js). `npx.cmd` rather than `npx`, because Windows PowerShell's default execution policy refuses to run the `npx.ps1` script:
+
+   ```powershell
+   npx.cmd smee-client --url https://smee.io/<your channel> --target http://localhost:8080/webhooks/github
+   ```
+
+5. Start the app with the same secret:
+
+   ```powershell
+   $env:TRIAGE_WEBHOOK_SECRET = "<the secret>"
+   .\mvnw.cmd spring-boot:run
+   ```
+
+6. Open or edit an issue in the sandbox repository. **Recent Deliveries** on the webhook's page shows `202`. Signed in as the reviewer (see above), http://localhost:8080/admin/jobs shows the `SYNC_ISSUE` job, then `EMBED`, `CLASSIFY` and `DUPLICATE_CHECK`.
+
+GitHub's first delivery, `ping`, is answered with `204`: the secret matches, but there is nothing to do. The secret is never logged.
 
 ### Switching on a hosted model (optional, costs money)
 
