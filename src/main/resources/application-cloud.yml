@@ -28,3 +28,7 @@ triage:
     # pricing before relying on them.
     input-price-per-million: 4.00
     output-price-per-million: 20.00
+    resilience:
+      # Calls a minute at most (P6.5), so a burst waits its turn instead of failing with HTTP 429. Anthropic's own limit
+      # depends on the account's usage tier: check the Limits page in the Claude Console and keep this below it.
+      requests-per-minute: 50

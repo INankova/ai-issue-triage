@@ -41,8 +41,9 @@ import org.springframework.stereotype.Component;
 /**
  * The {@link LlmGateway} on top of Spring AI's {@link ChatModel} and {@link EmbeddingModel}, which Spring Boot
  * auto-configures for the active provider (Ollama chat and in-process ONNX embeddings on the {@code local} profile).
- * Before a call it checks the daily budget; after it, it reads the token counts the provider reports, prices them,
- * logs the call and counts tokens and cost in metrics, then returns the answer or throws.
+ * Before a call it checks the daily budget, and for a chat call asks the circuit breaker and the rate limiter
+ * ({@link LlmResilience}); after it, it reads the token counts the provider reports, prices them, logs the call and
+ * counts tokens and cost in metrics, then returns the answer or throws.
  */
 @Component
 class SpringAiLlmGateway implements LlmGateway {
@@ -67,6 +68,8 @@ class SpringAiLlmGateway implements LlmGateway {
 
     private final MeterRegistry meters;
 
+    private final LlmResilience resilience;
+
     SpringAiLlmGateway(
             ChatModel chatModel,
             Optional<EmbeddingModel> embeddingModel,
@@ -74,7 +77,8 @@ class SpringAiLlmGateway implements LlmGateway {
             LlmProperties properties,
             EmbeddingProperties embedding,
             Clock clock,
-            MeterRegistry meters) {
+            MeterRegistry meters,
+            LlmResilience resilience) {
         this.chatModel = chatModel;
         this.embeddingModel = embeddingModel;
         this.callLog = callLog;
@@ -82,6 +86,7 @@ class SpringAiLlmGateway implements LlmGateway {
         this.embedding = embedding;
         this.clock = clock;
         this.meters = meters;
+        this.resilience = resilience;
     }
 
     @Override
@@ -136,12 +141,14 @@ class SpringAiLlmGateway implements LlmGateway {
     @Override
     public LlmResponse chat(LlmRequest request) {
         checkDailyBudget();
+        resilience.acquirePermission(); // a refused call is never sent, so there is nothing to log
         Instant start = clock.instant();
         ChatResponse response;
         try {
             response = chatModel.call(prompt(request));
         } catch (RuntimeException e) {
             long latencyMs = millisSince(start);
+            resilience.onError(latencyMs, e);
             String error = errorText(e);
             long callId = callLog.save(new LlmCall(
                     request.purpose(),
@@ -158,6 +165,7 @@ class SpringAiLlmGateway implements LlmGateway {
             throw new LlmException("LLM call #" + callId + " failed: " + error, callId, e);
         }
         long latencyMs = millisSince(start);
+        resilience.onSuccess(latencyMs);
 
         ChatResponseMetadata metadata = response.getMetadata();
         Usage usage = metadata.getUsage();

@@ -89,6 +89,8 @@ The key sub-decisions are recorded as ADRs:
 | [0008](adr/0008-modular-monolith-enforced-boundaries.md) | Package-by-feature modules with boundaries enforced by tests |
 | [0009](adr/0009-free-by-default-local-models.md) | $0 by default with local models; hosted provider implemented but optional |
 | [0010](adr/0010-default-local-model.md) | `llama3.2` (3B) stays the default local model: 1B is unusable, 8B is no better and 2.7× slower |
+| [0011](adr/0011-embedding-model.md) | all-MiniLM-L6-v2 (ONNX) stays the embedding model, and the duplicate judge reads 10 candidates |
+| [0012](adr/0012-resilience4j-circuit-breakers-and-rate-limits.md) | Circuit breakers and rate limiters from Resilience4j around chat calls and GitHub requests; timeouts stay in the HTTP clients |
 
 ## 6. Architecture
 
@@ -116,9 +118,9 @@ flowchart LR
 | `review` | Review queue, decisions, feedback data |
 | `evaluation` | Datasets, runners, metrics, reports |
 | `jobs` | Postgres-backed job queue and workers |
-| `llm` | **The only module that talks to Spring AI.** Handles model selection, call logging, token and cost accounting, timeouts, retries and the budget cap. |
+| `llm` | **The only module that talks to Spring AI.** Handles model selection, call logging, token and cost accounting, timeouts, the circuit breaker and rate limiter, and the budget cap. |
 | `web` | Thymeleaf controllers, views, htmx fragments, and the HTTP side of the webhook endpoint |
-| `shared` | Small cross-cutting utilities (time, IDs, errors) |
+| `shared` | Small cross-cutting utilities (time, IDs, errors, the Resilience4j registries) |
 
 Each module exposes a small public API from its top-level package. Sub-packages named `internal` are private to the module. ArchUnit tests enforce both rules in CI ([ADR-0008](adr/0008-modular-monolith-enforced-boundaries.md)).
 
@@ -390,6 +392,12 @@ The design is two-stage: cheap retrieval first, an expensive judgement only on a
 - Pagination follows the `Link` header; `since` drives incremental sync. It is set to the newest `updated_at` already stored, so it comes from GitHub's clock, and results come oldest update first, so a sync that stops halfway can resume without gaps.
 - Use conditional requests (`If-None-Match` with an ETag) where it helps. GitHub documents that authenticated `304` responses don't count against the primary rate limit.
 - Rate limits: read `x-ratelimit-remaining` and `x-ratelimit-reset` and pause until the reset. Handle secondary limits (`403`/`429` with `retry-after`).
+- **As built (P6.5, [ADR-0012](adr/0012-resilience4j-circuit-breakers-and-rate-limits.md)):** each request goes through four layers, from the outside in.
+  1. **Retry:** a 5xx or a network error, timeouts included, is retried: 3 attempts, 1 s and 2 s apart.
+  2. **GitHub's own rate limits** are waited out, up to 3 times.
+  3. **Rate limiter `github`:** 10 requests a second, below GitHub's secondary limit (900 points a minute for REST, one per `GET`). A request over it waits up to a minute for its turn.
+  4. **Circuit breaker `github`:** it opens when half of the last 10 requests (judged from 5) failed in a transient way. While open it refuses at once with `CallNotPermittedException`, which isn't retried. A minute later one trial request decides whether it closes. A `404` or a rate-limit answer is GitHub answering, so it doesn't count.
+  - The read timeout stays in the HTTP client (`spring.http.clients.read-timeout`, 30 s).
 
 **GitHub webhooks**
 - Listen for `issues` events (`opened`, `edited`, `reopened`, `labeled`).
@@ -421,6 +429,11 @@ The design is two-stage: cheap retrieval first, an expensive judgement only on a
 **LLM and embeddings**
 - Spring AI `ChatClient` and `EmbeddingModel`, used only inside the `llm` module.
 - Spring profiles select the provider. `local` is the default and uses Ollama ($0). `cloud` uses a hosted provider (Anthropic); it's implemented and contract-tested against a WireMock stub, but stays off until an API key is set ([ADR-0009](adr/0009-free-by-default-local-models.md)). Model names come from configuration.
+- **As built (P6.5, [ADR-0012](adr/0012-resilience4j-circuit-breakers-and-rate-limits.md)):** the gateway guards chat calls; embedding runs in the JVM and needs no guard.
+  - **Circuit breaker `llm`:** it opens when half of the last 10 calls (judged from 5) failed. A refused call throws `LlmUnavailableException`; it is never sent, so it isn't logged and costs nothing. Slow calls don't count, because a long issue on a CPU takes a minute; a hung call fails at the read timeout instead. After `triage.llm.resilience.open-for` (1 minute) one trial call goes through.
+  - **Rate limiter `llm`:** only with `triage.llm.resilience.requests-per-minute`. There is none on `local`, and 50 on `cloud`, to be checked against the account's limits. A call over it waits up to `max-wait` (1 minute).
+  - **Timeouts** stay in the HTTP clients: Ollama `triage.llm.read-timeout` (3 minutes), Anthropic `spring.ai.anthropic.timeout` (60 s).
+  - **No hidden retries:** `spring.ai.retry.max-attempts` is `0`, because Spring AI 2 counts retries, not attempts.
 
 ## 13. Security and privacy
 
@@ -475,6 +488,7 @@ The default model is **chosen by the eval** (quality vs. cost vs. latency, P3.7)
   - `jobs.queue.depth`
   - `jobs.failed`
   - `github.ratelimit.remaining`
+  - `resilience4j.circuitbreaker.state` and `.calls`, `resilience4j.ratelimiter.available.permissions`, `resilience4j.retry.calls`, tagged with the name (`llm`, `github`), from `resilience4j-micrometer` (P6.5)
 - Spring AI emits its own observations for chat and embedding calls ([docs](https://docs.spring.io/spring-ai/reference/observability/index.html)).
 - Actuator health checks, including the database.
 - Structured logs with a correlation ID (job ID and issue number).

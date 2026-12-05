@@ -45,6 +45,23 @@
 			<version>${resilience4j.version}</version>
 		</dependency>
 		<dependency>
+			<!-- Circuit breakers and rate limiters around the LLM and GitHub calls (P6.5, ADR-0012). -->
+			<groupId>io.github.resilience4j</groupId>
+			<artifactId>resilience4j-circuitbreaker</artifactId>
+			<version>${resilience4j.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>io.github.resilience4j</groupId>
+			<artifactId>resilience4j-ratelimiter</artifactId>
+			<version>${resilience4j.version}</version>
+		</dependency>
+		<dependency>
+			<!-- Publishes breaker, limiter and retry state as Micrometer metrics (resilience4j.*). -->
+			<groupId>io.github.resilience4j</groupId>
+			<artifactId>resilience4j-micrometer</artifactId>
+			<version>${resilience4j.version}</version>
+		</dependency>
+		<dependency>
 			<!-- Spring AI with Ollama. Only the llm module may use it (ADR-0004, P3.1). -->
 			<groupId>org.springframework.ai</groupId>
 			<artifactId>spring-ai-starter-model-ollama</artifactId>

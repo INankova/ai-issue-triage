@@ -22,8 +22,10 @@ spring:
           directory: ${user.home}/.cache/spring-ai-onnx
     retry:
       # One attempt only: the llm gateway decides about retries (P3.3), and a hidden retry loop would make a stopped
-      # Ollama look like a slow one.
-      max-attempts: 1
+      # Ollama look like a slow one. Despite its name, Spring AI 2 passes this to Spring Framework's
+      # RetryPolicy.maxRetries, which counts retries after the first attempt: 1 meant a second attempt 2 s later, as the
+      # fault-injection test showed (P6.5). 0 means no retry.
+      max-attempts: 0
   http:
     clients:
       # Without a read timeout a stuck request would hang forever instead of failing and being retried (P1.3).
@@ -49,6 +51,14 @@ triage:
     # The most all model calls of one UTC day may cost, in US dollars (P3.8). Local models cost $0, so this matters once a
     # hosted provider is on (P3.9); it is set from the start so that switching providers can't run up a bill.
     daily-budget-usd: 1.00
+    resilience:
+      # The circuit breaker around chat calls (P6.5, ADR-0012) opens when half of the last 10 calls failed, then
+      # refuses calls for this long before it lets one trial call through.
+      open-for: 1m
+      # No rate limit for a local Ollama, which answers one call at a time anyway; the cloud profile sets one.
+      # requests-per-minute: 50
+      # How long a call may wait for its turn once the minute's calls are used up.
+      max-wait: 1m
     embedding:
       # How embedding calls are logged in llm_call (P5.1). The ONNX model runs in process on every profile, at $0.
       provider: transformers

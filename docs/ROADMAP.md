@@ -14,10 +14,10 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 3. LLM classification ⭐ | 9 | 9 | 14–18 h |
 | 4. Review UI | 6 | 6 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 6 | 14–18 h |
-| 6. Jobs, webhooks, resilience | 6 | 4 | 12–16 h |
+| 6. Jobs, webhooks, resilience | 6 | 5 | 12–16 h |
 | 7. Suggested replies | 4 | 0 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **55** | **≈ 100–140 h** |
+| **Core total** | **68** | **56** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -646,8 +646,42 @@ Design: [DESIGN §11](DESIGN.md#11-background-processing), [ADR-0005](adr/0005-p
     - `GitHubWebhookControllerTests`: the exact bytes and headers passed on without sign-in or CSRF token, and each outcome's status.
     - **`GitHubWebhookIntegrationTests`**, through the whole app: the same signed delivery twice gives `202` twice and one `SYNC_ISSUE` job; a forged one gets `401`.
     - `GitHubClientTests`, `GitHubClientRetryTests`, `IssueSyncTests`, `SyncIssueJobTests`: fetching one issue (404, rate limit, retry) and syncing it, a pull request skipped.
-- [ ] **P6.5 Resilience4j:** timeouts, a rate limiter and a circuit breaker around the LLM and GitHub calls, with metrics.
+- [x] **P6.5 Resilience4j:** timeouts, a rate limiter and a circuit breaker around the LLM and GitHub calls, with metrics.
   *Done when:* fault-injection tests pass.
+  *Done 2026-12-05 ([ADR-0012](adr/0012-resilience4j-circuit-breakers-and-rate-limits.md)):*
+  - **Registries:** one `ResilienceRegistries` bean in `shared`. Each module asks it for its own named circuit breaker, rate limiter or retry. It publishes them as `resilience4j.*` metrics (`resilience4j-micrometer`) and logs every circuit breaker's state changes.
+  - **Circuit breakers `llm` and `github`:**
+    - same shape: the last 10 calls, judged from 5, open at 50% failures, refuse at once for a minute, then one trial call;
+    - `github` sees every HTTP request, retries included, and counts only transient failures (5xx, network errors, timeouts), not a `404` or a rate-limit answer;
+    - `llm` guards chat calls, not the in-process embedding model. Slow calls don't count, because a long issue on a CPU takes a minute.
+  - **Refused calls:**
+    - GitHub throws `CallNotPermittedException`, which isn't retried;
+    - the gateway throws the new `LlmUnavailableException`. The call is never sent, so it isn't logged in `llm_call`. It isn't an `LlmException`, so an eval run stops instead of recording "no answer" for calls never made, and a job backs off and tries again.
+  - **Rate limiters:**
+    - `github`: 10 requests a second, below GitHub's secondary limit;
+    - `llm`: only with `triage.llm.resilience.requests-per-minute`: none on `local`, 50 on `cloud`;
+    - both wait for a turn rather than refuse: up to a minute, or `max-wait` for the LLM.
+  - **Timeouts** stay in the HTTP clients: GitHub 30 s, Ollama 3 minutes, Anthropic 60 s. Resilience4j's `TimeLimiter` would stop waiting but leave the request running.
+  - **New settings:** `triage.llm.resilience.open-for`, `requests-per-minute` and `max-wait` (`LlmResilienceProperties`).
+  - **The fault-injection test found a hidden retry from P3.3:**
+    - `spring.ai.retry.max-attempts: 1` was meant as one attempt, but Spring AI 2 passes it to Spring Framework's `RetryPolicy.maxRetries`. So every failed Ollama call was sent a second time, 2 s later.
+    - It is now `0`. The test counts one request per call and fails if a second one appears.
+  - **Tests:**
+    - **`OllamaFaultInjectionTests`**, through the whole app with WireMock as an Ollama that hangs:
+      - each of five calls fails at a 200 ms read timeout and is logged as an error;
+      - then the circuit is open, and the sixth call fails at once without a request.
+    - **`GitHubClientResilienceTests`:**
+      - 503s open the circuit after five requests, and later fetches send nothing;
+      - a minute later one trial request closes it;
+      - seven `404`s don't open it;
+      - a WireMock server that hangs times out, is retried, and opens the circuit;
+      - a used-up rate limiter refuses the next request unsent, and every request, retries included, takes a permit.
+      - The breaker, limiter and retry metrics are checked.
+    - `SpringAiLlmGatewayTests`:
+      - the circuit opens after five failures and the model isn't called;
+      - a trial call after the open time closes it, or opens it again if it fails;
+      - 4 failures in 10 calls keep it closed;
+      - a rate limit refuses unsent and unlogged, and there is no limiter unless one is set.
 - [ ] **P6.6 Scheduled incremental sync** as a fallback for missed webhooks.
   *Done when:* the schedule runs and is tested.
 

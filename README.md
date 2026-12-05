@@ -12,8 +12,9 @@ A Spring Boot service that triages GitHub issues for a large open-source project
 > - All 20,000 issues are embedded in process, and an issue's page shows its most similar earlier issues. The retrieval, the duplicate judge, a kNN baseline and few-shot prompting are all measured.
 >
 > - Background jobs carry a new or edited issue from the upsert to its embedding, classification and duplicate check, and a signed GitHub webhook starts the same pipeline.
+> - Circuit breakers and rate limiters guard the model and GitHub calls, proven with fault-injection tests against a hung Ollama and a failing GitHub.
 >
-> Resilience and the scheduled sync (the rest of Phase 6) are next. Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
+> The scheduled sync (the rest of Phase 6) is next. Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## What it does
 
