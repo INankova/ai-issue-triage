@@ -51,6 +51,23 @@ public class IssueSync {
         return save(repo, github.fetchIssuesUpdatedSince(repo, since));
     }
 
+    /**
+     * Copies one issue as GitHub has it now (P6.4). A webhook delivery leads here. Reading the issue again, instead of
+     * storing the copy in the delivery, means a delivery that arrives late, out of order or twice can't store older
+     * text.
+     *
+     * @return whether the issue was stored; {@code false} for a pull request
+     * @throws io.github.inankova.triage.ingestion.internal.GitHubApiException if GitHub answers with an error status
+     */
+    public boolean syncIssue(String repo, int number) {
+        GitHubIssue issue = github.fetchIssue(repo, number);
+        if (issue.pullRequest() != null) {
+            return false;
+        }
+        writer.upsert(toSnapshot(repo, issue));
+        return true;
+    }
+
     private SyncResult save(String repo, List<GitHubIssue> fetched) {
         int upserted = 0;
         for (GitHubIssue issue : fetched) {

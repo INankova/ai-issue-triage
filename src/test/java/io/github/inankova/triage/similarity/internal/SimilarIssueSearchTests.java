@@ -28,11 +28,11 @@ class SimilarIssueSearchTests {
 
     private static final String REPO = "spring-projects/spring-boot";
 
+    private static final String SANDBOX = "example-user-1/sandbox";
+
     private static final Instant NOW = Instant.parse("2026-12-04T09:00:00Z");
 
     private final IssueWriter issueWriter;
-
-    private final JdbcClient jdbc;
 
     private final IssueEmbeddingStore store;
 
@@ -40,7 +40,6 @@ class SimilarIssueSearchTests {
 
     SimilarIssueSearchTests(@Autowired IssueWriter issueWriter, @Autowired JdbcClient jdbc) {
         this.issueWriter = issueWriter;
-        this.jdbc = jdbc;
         this.store = new IssueEmbeddingStore(jdbc);
         this.search = new SimilarIssueSearch(jdbc);
     }
@@ -93,12 +92,31 @@ class SimilarIssueSearchTests {
     }
 
     @Test
+    void findsOnlyIssuesOfTheSameRepository() {
+        // A webhook can bring in issues of another repository (P6.4). Issue numbers and links only mean something
+        // within one repository, so its issues are never candidates for these, nor these for its.
+        embedded(SANDBOX, 50, "2024-05-10T00:00:00Z", 1, 0); // older than #200 and pointing the same way
+        embedded(SANDBOX, 400, "2025-08-01T00:00:00Z", 1, 0); // newer than every spring-boot issue here
+
+        assertThat(search.findSimilar(REPO, 200, 5))
+                .extracting(SimilarIssue::number)
+                .containsExactly(101, 102, 103);
+        assertThat(search.findSimilar(SANDBOX, 400, 5))
+                .extracting(SimilarIssue::number)
+                .containsExactly(50);
+    }
+
+    @Test
     void findsNothingForTheOldestIssue() {
         assertThat(search.findSimilar(REPO, 101, 5)).isEmpty();
     }
 
     private void embedded(int number, String createdAt, float x, float y) {
-        long issueId = store(number, createdAt);
+        embedded(REPO, number, createdAt, x, y);
+    }
+
+    private void embedded(String repo, int number, String createdAt, float x, float y) {
+        long issueId = store(repo, number, createdAt);
         float[] vector = new float[IssueEmbeddingStore.DIMENSIONS];
         vector[0] = x;
         vector[1] = y;
@@ -106,26 +124,27 @@ class SimilarIssueSearchTests {
     }
 
     private long store(int number, String createdAt) {
-        issueWriter.upsert(new IssueSnapshot(
-                9_000_000L + number,
-                REPO,
-                number,
-                "Issue #" + number,
-                "Body of #" + number,
-                IssueState.CLOSED,
-                "completed",
-                List.of(),
-                "example-user-1",
-                false,
-                "https://github.com/spring-projects/spring-boot/issues/" + number,
-                0,
-                Instant.parse(createdAt),
-                Instant.parse(createdAt),
-                Instant.parse(createdAt)));
-        return jdbc.sql("SELECT id FROM issue WHERE repo = :repo AND number = :number")
-                .param("repo", REPO)
-                .param("number", number)
-                .query(Long.class)
-                .single();
+        return store(REPO, number, createdAt);
+    }
+
+    private long store(String repo, int number, String createdAt) {
+        return issueWriter
+                .upsert(new IssueSnapshot(
+                        (repo.equals(REPO) ? 9_000_000L : 8_000_000L) + number,
+                        repo,
+                        number,
+                        "Issue #" + number,
+                        "Body of #" + number,
+                        IssueState.CLOSED,
+                        "completed",
+                        List.of(),
+                        "example-user-1",
+                        false,
+                        "https://github.com/" + repo + "/issues/" + number,
+                        0,
+                        Instant.parse(createdAt),
+                        Instant.parse(createdAt),
+                        Instant.parse(createdAt)))
+                .id();
     }
 }

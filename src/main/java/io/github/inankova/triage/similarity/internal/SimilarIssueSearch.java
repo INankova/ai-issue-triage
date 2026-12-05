@@ -34,7 +34,8 @@ class SimilarIssueSearch implements SimilarIssues {
         // limit is reached, and keeps the exact order.
         jdbc.sql("SET LOCAL hnsw.iterative_scan = strict_order").update();
         // LATERAL runs the inner query once for the issue we search from, so it can use that issue's embedding and
-        // creation time.
+        // creation time. Only issues of the same repository count: numbers and links mean nothing across repositories,
+        // and a webhook can bring in issues of another one (P6.4).
         return jdbc.sql("""
                         SELECT i.number, i.title, i.html_url, i.state, i.created_at, 1 - nearest.distance AS similarity
                         FROM issue query_issue
@@ -43,7 +44,8 @@ class SimilarIssueSearch implements SimilarIssues {
                             SELECT e.issue_id, e.embedding <=> query_embedding.embedding AS distance
                             FROM issue_embedding e
                             JOIN issue candidate ON candidate.id = e.issue_id
-                            WHERE candidate.created_at < query_issue.created_at
+                            WHERE candidate.repo = query_issue.repo
+                              AND candidate.created_at < query_issue.created_at
                               AND e.issue_id <> query_issue.id
                             ORDER BY e.embedding <=> query_embedding.embedding
                             LIMIT :limit

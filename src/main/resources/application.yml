@@ -56,6 +56,9 @@ triage:
   github:
     # Read-only token from the GITHUB_TOKEN environment variable (P0.8). Unset means unauthenticated: 60 requests/hour.
     token: ${GITHUB_TOKEN:}
+  webhook:
+    # The secret set on the GitHub webhook (P6.4), from TRIAGE_WEBHOOK_SECRET. Unset means every delivery is refused.
+    secret: ${TRIAGE_WEBHOOK_SECRET:}
   duplicates:
     # The duplicate judge's prompt in src/main/resources/prompts/duplicate/ (P5.5). Released versions are never edited.
     prompt-version: v1

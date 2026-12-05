@@ -22,7 +22,8 @@ import org.springframework.security.web.authentication.LoginUrlAuthenticationEnt
  * Who may do what (ROADMAP P4.5, DESIGN §13). Anyone may read every page except the admin pages under {@code /admin}
  * (P6.2), which are for reviewers only. Accepting or correcting a classification needs a signed-in reviewer and the
  * CSRF token, which Spring Security checks on every POST. Thymeleaf adds the token
- * to each form that uses {@code th:action}, and htmx sends it along with the form's fields.
+ * to each form that uses {@code th:action}, and htmx sends it along with the form's fields. GitHub's webhook endpoint
+ * is the exception: it takes anonymous POSTs without the token and checks their signature instead (P6.4).
  *
  * <p>Only in a web application: the command profiles, such as {@code eval}, run without a web server, where the
  * {@link HttpSecurity} this needs doesn't exist (P4.6 found that it stopped them from starting).
@@ -51,9 +52,15 @@ class SecurityConfiguration {
                         .permitAll()
                         .requestMatchers(HttpMethod.POST, "/issues/*/results/*/accept", "/issues/*/results/*/correct")
                         .hasRole(REVIEWER)
+                        // GitHub's webhook deliveries (P6.4). GitHub can't sign in, so the signature check decides.
+                        .requestMatchers(HttpMethod.POST, GitHubWebhookController.PATH)
+                        .permitAll()
                         // Anything else, such as a PUT or a POST to an unknown path: nobody.
                         .anyRequest()
                         .denyAll())
+                // GitHub can't send a CSRF token either. It isn't needed there: CSRF abuses a signed-in browser's
+                // cookies, and the webhook trusts no cookie, only the signature.
+                .csrf(csrf -> csrf.ignoringRequestMatchers(GitHubWebhookController.PATH))
                 .formLogin(form ->
                         form.loginPage("/login").defaultSuccessUrl("/queue").permitAll())
                 .logout(logout -> logout.logoutSuccessUrl("/issues"))

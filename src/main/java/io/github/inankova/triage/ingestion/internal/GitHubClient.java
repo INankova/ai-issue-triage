@@ -12,6 +12,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
@@ -22,6 +24,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClient.RequestHeadersSpec.ConvertibleClientHttpResponse;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -150,6 +153,27 @@ public class GitHubClient {
     }
 
     /**
+     * Fetches one issue as GitHub has it now (P6.4). GitHub answers for a pull request's number too, with
+     * {@code pullRequest} set.
+     *
+     * @throws GitHubApiException if GitHub answers with an error status, such as 404 for an unknown number, after any
+     *     retries
+     */
+    public GitHubIssue fetchIssue(String repo, int number) {
+        Matcher matcher = repoMatcher(repo);
+        URI uri = UriComponentsBuilder.fromUri(baseUrl)
+                .path("/repos/{owner}/{name}/issues/{number}")
+                .build(matcher.group(1), matcher.group(2), number);
+        return retry.executeSupplier(() ->
+                withinRateLimits(() -> request(uri, response -> response.bodyTo(GitHubIssue.class))));
+    }
+
+    /** Whether this is a repository as {@code owner/name}, the only form the client accepts. */
+    static boolean isRepository(String repo) {
+        return repo != null && REPO.matcher(repo).matches();
+    }
+
+    /**
      * Fetches all comments of an issue, oldest first (P1.6).
      *
      * @throws GitHubApiException if GitHub answers with an error status, after any retries
@@ -232,13 +256,14 @@ public class GitHubClient {
 
     /** Resilience4j retries transient failures; rate limits are handled one level down. */
     private <T> Page<T> fetchPage(URI uri, ParameterizedTypeReference<List<T>> type) {
-        return retry.executeSupplier(() -> fetchPageWithinRateLimits(uri, type));
+        return retry.executeSupplier(() -> withinRateLimits(() -> requestPage(uri, type)));
     }
 
-    private <T> Page<T> fetchPageWithinRateLimits(URI uri, ParameterizedTypeReference<List<T>> type) {
+    /** Sends the request, and while GitHub answers with a rate limit, waits as long as it asks and sends it again. */
+    private <T> T withinRateLimits(Supplier<T> request) {
         for (int waits = 0; ; waits++) {
             try {
-                return requestPage(uri, type);
+                return request.get();
             } catch (GitHubRateLimitException e) {
                 if (waits == MAX_RATE_LIMIT_WAITS) {
                     throw e;
@@ -254,6 +279,14 @@ public class GitHubClient {
 
     /** Requests one page. The URI is used exactly as given, so the cursor in a next link isn't re-encoded. */
     private <T> Page<T> requestPage(URI uri, ParameterizedTypeReference<List<T>> type) {
+        return request(uri, response -> {
+            List<T> items = response.bodyTo(type);
+            return new Page<>(items == null ? List.of() : items, nextLink(response.getHeaders()));
+        });
+    }
+
+    /** Sends a GET, turns an error status into an exception, and reads a successful response with {@code reader}. */
+    private <T> T request(URI uri, Function<ConvertibleClientHttpResponse, T> reader) {
         return restClient.get().uri(uri).exchange((request, response) -> {
             if (response.getStatusCode().isError()) {
                 int status = response.getStatusCode().value();
@@ -264,8 +297,7 @@ public class GitHubClient {
                 }
                 throw new GitHubApiException(status, message);
             }
-            List<T> items = response.bodyTo(type);
-            return new Page<>(items == null ? List.of() : items, nextLink(response.getHeaders()));
+            return reader.apply(response);
         });
     }
 
@@ -308,7 +340,7 @@ public class GitHubClient {
     }
 
     /** GitHub explains errors in a JSON {@code message}; a proxy in front of it may send HTML instead. */
-    private static String errorMessage(RestClient.RequestHeadersSpec.ConvertibleClientHttpResponse response) {
+    private static String errorMessage(ConvertibleClientHttpResponse response) {
         try {
             GitHubError error = response.bodyTo(GitHubError.class);
             return error == null ? null : error.message();

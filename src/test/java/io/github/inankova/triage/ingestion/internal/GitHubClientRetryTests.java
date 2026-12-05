@@ -166,6 +166,24 @@ class GitHubClientRetryTests {
         github.verify();
     }
 
+    @Test
+    void fetchingOneIssueWaitsAndRetriesToo() {
+        // A webhook's SYNC_ISSUE job (P6.4) fetches one issue at a time, through the same waits and retries as a page.
+        String issue = "https://api.github.com/repos/spring-projects/spring-boot/issues/52951";
+        github.expect(requestTo(issue))
+                .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("retry-after", "30")
+                        .body(SECONDARY_LIMIT_BODY));
+        github.expect(requestTo(issue)).andRespond(withStatus(HttpStatus.BAD_GATEWAY));
+        github.expect(requestTo(issue))
+                .andRespond(withSuccess(fixture("issue-52951.json"), MediaType.APPLICATION_JSON));
+
+        assertThat(client.fetchIssue(REPO, 52951).number()).isEqualTo(52951);
+        assertThat(sleeps).containsExactly(Duration.ofSeconds(30));
+        github.verify();
+    }
+
     private static ClassPathResource fixture(String name) {
         return new ClassPathResource("fixtures/github/" + name);
     }

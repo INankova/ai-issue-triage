@@ -210,6 +210,34 @@ class GitHubClientTests {
     }
 
     @Test
+    void fetchesOneIssue() {
+        // GET /issues/{number} answers with the same object as an entry of the list: #52951 from issues-page-1.json.
+        github.expect(requestTo("https://api.github.com/repos/spring-projects/spring-boot/issues/52951"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer test-token"))
+                .andRespond(withSuccess(fixture("issue-52951.json"), MediaType.APPLICATION_JSON));
+
+        GitHubIssue issue = client("test-token").fetchIssue(REPO, 52951);
+
+        assertThat(issue.id()).isEqualTo(6_644_879_444L);
+        assertThat(issue.title()).isEqualTo("Example title for #52951");
+        assertThat(issue.updatedAt()).isEqualTo(Instant.parse("2026-11-27T10:46:48Z"));
+        github.verify();
+    }
+
+    @Test
+    void turnsAMissingIssueIntoGitHubApiException() {
+        github.expect(requestTo("https://api.github.com/repos/spring-projects/spring-boot/issues/99999"))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"message\":\"Not Found\"}"));
+
+        assertThatThrownBy(() -> client("test-token").fetchIssue(REPO, 99999))
+                .isInstanceOfSatisfying(
+                        GitHubApiException.class, e -> assertThat(e.status()).isEqualTo(404));
+    }
+
+    @Test
     void sendsNoAuthorizationHeaderWithoutAToken() {
         github.expect(requestTo(FIRST_PAGE))
                 .andExpect(headerDoesNotExist(HttpHeaders.AUTHORIZATION))
