@@ -153,7 +153,7 @@ class SpringAiLlmGateway implements LlmGateway {
             long callId = callLog.save(new LlmCall(
                     request.purpose(),
                     properties.provider(),
-                    configuredModel(),
+                    requestedModel(request),
                     request.promptVersion(),
                     0,
                     0,
@@ -171,7 +171,7 @@ class SpringAiLlmGateway implements LlmGateway {
         Usage usage = metadata.getUsage();
         int inputTokens = orZero(usage.getPromptTokens());
         int outputTokens = orZero(usage.getCompletionTokens());
-        String model = isBlank(metadata.getModel()) ? configuredModel() : metadata.getModel();
+        String model = isBlank(metadata.getModel()) ? requestedModel(request) : metadata.getModel();
         BigDecimal cost = properties.cost(inputTokens, outputTokens);
         long callId = callLog.save(new LlmCall(
                 request.purpose(),
@@ -233,32 +233,46 @@ class SpringAiLlmGateway implements LlmGateway {
             messages.add(new SystemMessage(request.system()));
         }
         messages.add(new UserMessage(request.user()));
-        ChatOptions options = structuredOutputOptions(request.outputSchema());
+        ChatOptions options = options(request);
         return options == null ? new Prompt(messages) : new Prompt(messages, options);
     }
 
     /**
-     * The provider's own options with the JSON Schema added, or {@code null} when there is no schema or the provider
-     * can't enforce one. Starting from the default options keeps the configured model and temperature; Spring AI's
+     * The provider's own options with the request's model and JSON Schema, or {@code null} when the request asks for
+     * neither. Starting from the default options keeps the configured temperature and the rest. Spring AI's
      * {@link StructuredOutputChatOptions} is the provider-neutral way to set the schema (Ollama turns it into its
-     * {@code format} field).
+     * {@code format} field); a provider that can't enforce one gets none, and the prompt and the parser still ask for
+     * and check the shape.
      */
-    private ChatOptions structuredOutputOptions(String schema) {
-        if (schema == null) {
+    private ChatOptions options(LlmRequest request) {
+        String schema = request.outputSchema();
+        String model = request.model();
+        ChatOptions defaults = chatModel.getDefaultOptions();
+        boolean enforcesSchema =
+                schema != null && defaults != null && defaults.mutate() instanceof StructuredOutputChatOptions.Builder;
+        if (model == null && !enforcesSchema) {
             return null;
         }
-        ChatOptions defaults = chatModel.getDefaultOptions();
-        if (defaults != null && defaults.mutate() instanceof StructuredOutputChatOptions.Builder<?> builder) {
-            return builder.outputSchema(schema).build();
+        ChatOptions.Builder<?> builder = defaults == null ? ChatOptions.builder() : defaults.mutate();
+        if (model != null) {
+            builder.model(model);
         }
-        return null; // the prompt and the parser still ask for and check the shape
+        if (enforcesSchema) {
+            ((StructuredOutputChatOptions.Builder<?>) builder).outputSchema(schema);
+        }
+        return builder.build();
     }
 
     private long millisSince(Instant start) {
         return Duration.between(start, clock.instant()).toMillis();
     }
 
-    /** The model set in the configuration, for when the response doesn't name one (or there is no response). */
+    /** The model the request asked for, for when the response doesn't name one (or there is no response). */
+    private String requestedModel(LlmRequest request) {
+        return request.model() != null ? request.model() : configuredModel();
+    }
+
+    /** The model set in the configuration. */
     private String configuredModel() {
         ChatOptions options = chatModel.getDefaultOptions();
         return options == null || isBlank(options.getModel()) ? "unknown" : options.getModel();

@@ -109,6 +109,42 @@ class KnowledgeBaseSearchTests {
                 .containsExactly(101);
     }
 
+    @Test
+    void asWhenOpenedLeavesOutSourcesClosedAfterTheIssueWasOpened() {
+        // #200 was opened on 2025-03-01. #101 was closed before that and #102 after it, so on that day only #101's
+        // answer existed. The reply eval (P7.4) drafts for past issues, and #102's answer would come from the future.
+        issue(200, REPO, IssueState.OPEN, vector(1, 0));
+        store.save(issue(101, REPO, IssueState.CLOSED, vector(1, 0.5f)), "The earlier answer.", NOW);
+        store.save(issue(102, REPO, IssueState.CLOSED, vector(1, 0.1f)), "The later answer.", NOW);
+        closedAt(101, "2025-02-01T00:00:00Z");
+        closedAt(102, "2025-04-01T00:00:00Z");
+
+        assertThat(search.findSources(REPO, 200, 5))
+                .extracting(KnowledgeSource::number)
+                .containsExactly(102, 101);
+        assertThat(search.findSourcesAsWhenOpened(REPO, 200, 5))
+                .extracting(KnowledgeSource::number)
+                .containsExactly(101);
+    }
+
+    @Test
+    void readsTheMaintainersAnswerOnAnIssue() {
+        store.save(issue(101, REPO, IssueState.CLOSED, vector(1, 0)), "Use the property.", NOW);
+        store.save(issue(102, REPO, IssueState.CLOSED, vector(1, 0.3f)), null, NOW); // checked, no answer
+
+        assertThat(search.answerOn(REPO, 101)).contains("Use the property.");
+        assertThat(search.answerOn(REPO, 102)).isEmpty();
+        assertThat(search.answerOn(REPO, 999)).isEmpty(); // not stored at all
+    }
+
+    private void closedAt(int number, String instant) {
+        jdbc.sql("UPDATE issue SET closed_at = :closedAt WHERE repo = :repo AND number = :number")
+                .param("closedAt", Instant.parse(instant).atOffset(ZoneOffset.UTC))
+                .param("repo", REPO)
+                .param("number", number)
+                .update();
+    }
+
     /** Stores an issue and its embedding, and returns the issue's id. */
     private long issue(int number, String repo, IssueState state, float[] vector) {
         long issueId = issueWithoutEmbedding(number, repo, state);

@@ -4,7 +4,7 @@
 
 A Spring Boot service that triages GitHub issues for a large open-source project. It classifies issues, finds likely duplicates and drafts replies, and it routes every suggestion through a human review queue. Its accuracy is **measured** against labels the project's maintainers applied.
 
-> 🚧 **Status: the full pipeline runs (milestone M4).** Phases 0–6 are done: foundations, data ingestion, eval datasets and baselines, LLM classification, the review UI, embeddings with duplicate search, and background jobs with webhooks.
+> 🚧 **Status: the full pipeline runs (milestone M4).** Phases 0–7 are done: foundations, data ingestion, eval datasets and baselines, LLM classification, the review UI, embeddings with duplicate search, background jobs with webhooks, and suggested replies.
 > - An issues page shows each prediction next to the maintainers' label, and a signed-in reviewer can accept or correct it.
 > - A review queue lists what still needs a human, least certain first.
 > - A dashboard shows the eval results, the agreement from reviews and the model calls per day.
@@ -17,8 +17,9 @@ A Spring Boot service that triages GitHub issues for a large open-source project
 >
 > - A knowledge base for suggested replies stores what the maintainers answered on 3,841 closed issues, searchable with the same embeddings.
 > - Reply drafts cite only the earlier issues the model was shown, or ask what is missing; a question gets a Stack Overflow redirect. Every draft is validated, and a reviewer drafts, approves or rejects it on the issue page. Nothing is ever posted.
+> - The replies are measured on 30 answered issues with a rubric, scored by an LLM judge and checked against hand scores.
 >
-> The reply eval (the last step of Phase 7) is next. Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
+> Phase 8 (polish and launch) is next. Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## What it does
 
@@ -73,6 +74,7 @@ What they say so far ([details](docs/EVALUATION.md#8-experiment-log)):
 - **The kNN baseline beats the LLM on one category: INVALID** (F1 0.315 against 0.039 on test). Overall the LLM is far ahead (0.502 against 0.303), and better on every other category.
 - Showing the model similar earlier issues as examples (dynamic few-shot, prompt v4) made it worse on dev-50 (0.505 against 0.620) and three times slower, so the final prompt stays v1.
 - Duplicate detection: the embedding search finds the original among the 10 nearest earlier issues for 66% of known duplicates. The 3B model can't judge which one it is, so a reviewer sees the "Similar earlier issues" panel instead ([EVALUATION](docs/EVALUATION.md#8-experiment-log), [ADR-0011](docs/adr/0011-embedding-model.md)).
+- Suggested replies: only 2 of 28 drafts by the 3B model pass all four rubric criteria. Most are grounded, but they ask for a stack trace instead of answering, even for feature requests. The 8B judge agreed with the hand scores too little to be trusted, so the hand scores count ([EVALUATION](docs/EVALUATION.md#8-experiment-log)).
 
 ## Tech stack
 
@@ -111,6 +113,10 @@ The reason behind each choice is recorded in [docs/adr](docs/adr/).
 # Draft a suggested reply to stored issues with the local model and save it ($0; numbers separated by commas).
 # Nothing is posted to GitHub: a draft waits for a human.
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local,draft" "-Dspring-boot.run.arguments=--number=52924"
+
+# Eval the suggested replies: draft for 30 answered past issues and have a bigger local model judge them
+# ($0, about an hour; nothing is stored or posted). The report includes a form for scoring the same replies by hand.
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval-replies,local" "-Dspring-boot.run.arguments=--replies.judge-model=llama3.1:8b"
 
 # Rebuild the frozen evaluation datasets in src/test/resources/eval/v1 (issue numbers and labels only)
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=datasets"

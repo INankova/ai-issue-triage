@@ -90,6 +90,24 @@ class DatasetFilesTests {
     }
 
     @Test
+    void writesASubsetOfRowsAsASplitFile() throws IOException {
+        // The reply set (P7.4) is a frozen subset of dev, stored in the same format.
+        List<DatasetRow> rows = List.of(
+                new DatasetRow(20, new GroundTruth(Category.QUESTION, false)),
+                new DatasetRow(21, new GroundTruth(Category.BUG, true)));
+        Path csv = folder.resolve("replies.csv");
+
+        DatasetFiles.writeSplit(rows, csv);
+
+        assertThat(Files.readString(csv)).isEqualTo("""
+                        number,category,regression
+                        20,QUESTION,false
+                        21,BUG,true
+                        """);
+        assertThat(DatasetFiles.readSplit(csv)).isEqualTo(rows);
+    }
+
+    @Test
     void readsBackTheDuplicatePairsItWrote() throws IOException {
         DuplicatePair ofComment = new DuplicatePair(500, 100, DuplicateRule.DUPLICATE_OF);
         DuplicatePair maintainer = new DuplicatePair(600, 200, DuplicateRule.MAINTAINER_REFERENCE);

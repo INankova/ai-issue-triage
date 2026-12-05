@@ -5,6 +5,7 @@ import io.github.inankova.triage.issues.Issue;
 import io.github.inankova.triage.issues.IssueRepository;
 import io.github.inankova.triage.llm.LlmGateway;
 import io.github.inankova.triage.llm.LlmResponse;
+import io.github.inankova.triage.replies.DraftWithSources;
 import io.github.inankova.triage.replies.KnowledgeBase;
 import io.github.inankova.triage.replies.KnowledgeSource;
 import io.github.inankova.triage.replies.ReplyDraft;
@@ -63,22 +64,28 @@ class ReplyDraftService implements ReplyDrafter {
 
     @Override
     public ReplyDraft draft(String repo, int number) {
-        return draft(find(repo, number));
+        return draft(find(repo, number), false).draft();
     }
 
     @Override
     public ReplyDraft draftAndSave(String repo, int number) {
         Issue issue = find(repo, number);
-        ReplyDraft draft = draft(issue);
+        ReplyDraft draft = draft(issue, false).draft();
         store.save(issue.getId(), issue.getContentHash(), draft, clock.instant());
         return draft;
     }
 
-    private ReplyDraft draft(Issue issue) {
+    @Override
+    public DraftWithSources draftAsWhenOpened(String repo, int number) {
+        return draft(find(repo, number), true);
+    }
+
+    /** @param asWhenOpened show the model only sources that were closed when the issue was opened */
+    private DraftWithSources draft(Issue issue, boolean asWhenOpened) {
         String repo = issue.getRepo();
         int number = issue.getNumber();
         if (isQuestion(repo, number)) {
-            return new ReplyDraft(
+            ReplyDraft template = new ReplyDraft(
                     number,
                     Status.DRAFT,
                     ReplyKind.STACK_OVERFLOW,
@@ -90,9 +97,18 @@ class ReplyDraftService implements ReplyDrafter {
                     null,
                     StackOverflowReply.VERSION,
                     0);
+            return new DraftWithSources(template, List.of());
         }
 
-        List<KnowledgeSource> sources = knowledge.findSources(repo, number, SOURCES);
+        List<KnowledgeSource> sources = asWhenOpened
+                ? knowledge.findSourcesAsWhenOpened(repo, number, SOURCES)
+                : knowledge.findSources(repo, number, SOURCES);
+        return new DraftWithSources(draftFrom(issue, sources), sources);
+    }
+
+    /** Asks the model for a reply from these sources, with one retry after an invalid answer. */
+    private ReplyDraft draftFrom(Issue issue, List<KnowledgeSource> sources) {
+        int number = issue.getNumber();
         List<Integer> sourceNumbers =
                 sources.stream().map(KnowledgeSource::number).toList();
         Text text = new Text(number, issue.getTitle(), issue.getBody());
