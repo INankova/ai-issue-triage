@@ -15,7 +15,9 @@ A Spring Boot service that triages GitHub issues for a large open-source project
 > - Circuit breakers and rate limiters guard the model and GitHub calls, proven with fault-injection tests against a hung Ollama and a failing GitHub.
 > - An optional hourly sync catches up with changes whose webhook delivery never arrived.
 >
-> Suggested replies (Phase 7) are next. Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
+> - A knowledge base for suggested replies stores what the maintainers answered on 3,841 closed issues, searchable with the same embeddings.
+>
+> Drafting the replies (the rest of Phase 7) is next. Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## What it does
 
@@ -100,6 +102,10 @@ The reason behind each choice is recorded in [docs/adr](docs/adr/).
 # Embed every stored issue with the local ONNX model ($0, about 7 minutes for 20,000; it continues where it stopped).
 # The first run downloads the model (about 90 MB) and the PyTorch libraries it uses (about 72 MB), once.
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=embed"
+
+# Build the knowledge base for suggested replies: what the maintainers answered on closed issues
+# (about 4,700 GitHub requests, ~30 min; it continues where it stopped)
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=knowledge"
 
 # Rebuild the frozen evaluation datasets in src/test/resources/eval/v1 (issue numbers and labels only)
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=datasets"

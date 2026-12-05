@@ -78,6 +78,18 @@ class IssueDiscussionWriterTests {
     }
 
     @Test
+    void dropsNulCharactersThatPostgresCannotStore() {
+        // A real comment on spring-boot#45972 holds one. PostgreSQL's text type rejects it, which stopped the knowledge
+        // base build (P7.1).
+        writer.saveComments(ISSUE_GITHUB_ID, List.of(comment(1, "Output:\u0000 done")));
+
+        assertThat(jdbc.sql("SELECT body FROM issue_comment")
+                        .query(String.class)
+                        .single())
+                .isEqualTo("Output: done");
+    }
+
+    @Test
     void savesEachCrossReferenceSourceOnce() {
         CrossReferenceSnapshot fromPullRequest = new CrossReferenceSnapshot(
                 "spring-projects/spring-boot", 52635, true, Instant.parse("2025-03-02T10:00:00Z"));

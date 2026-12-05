@@ -2,6 +2,7 @@ package io.github.inankova.triage.issues;
 
 import static io.github.inankova.triage.issues.SqlTimestamps.utc;
 
+import io.github.inankova.triage.shared.PostgresText;
 import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -46,7 +47,7 @@ public class IssueDiscussionWriter {
                     .param("githubId", comment.githubId())
                     .param("authorLogin", comment.authorLogin())
                     .param("authorAssociation", comment.authorAssociation())
-                    .param("body", comment.body())
+                    .param("body", PostgresText.withoutNul(comment.body()))
                     .param("createdAt", utc(comment.createdAt()))
                     .update();
         }

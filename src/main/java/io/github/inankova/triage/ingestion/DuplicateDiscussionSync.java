@@ -41,7 +41,7 @@ public class DuplicateDiscussionSync {
         int crossReferences = 0;
         for (Issue duplicate : duplicates) {
             List<CommentSnapshot> issueComments = github.fetchComments(repo, duplicate.getNumber()).stream()
-                    .map(DuplicateDiscussionSync::toSnapshot)
+                    .map(GitHubComment::toSnapshot)
                     .toList();
             List<CrossReferenceSnapshot> issueReferences = github.fetchTimeline(repo, duplicate.getNumber()).stream()
                     .filter(DuplicateDiscussionSync::isCrossReference)
@@ -61,13 +61,6 @@ public class DuplicateDiscussionSync {
                 && event.source() != null
                 && event.source().issue() != null
                 && event.source().issue().repository() != null;
-    }
-
-    private static CommentSnapshot toSnapshot(GitHubComment comment) {
-        // GitHub shows the authors of deleted accounts as "ghost"; the user object may also be missing.
-        String login = comment.user() != null ? comment.user().login() : "ghost";
-        return new CommentSnapshot(
-                comment.id(), login, comment.authorAssociation(), comment.body(), comment.createdAt());
     }
 
     private static CrossReferenceSnapshot toSnapshot(GitHubTimelineEvent event) {

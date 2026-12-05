@@ -1,0 +1,5 @@
+# The "knowledge" profile builds the knowledge base for suggested replies (ROADMAP P7.1, KnowledgeCommand).
+spring:
+  main:
+    # No web server: the app builds the knowledge base, then exits.
+    web-application-type: none
