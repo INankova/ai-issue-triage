@@ -16,9 +16,9 @@ A Spring Boot service that triages GitHub issues for a large open-source project
 > - An optional hourly sync catches up with changes whose webhook delivery never arrived.
 >
 > - A knowledge base for suggested replies stores what the maintainers answered on 3,841 closed issues, searchable with the same embeddings.
-> - Reply drafts cite only the earlier issues the model was shown, or ask what is missing; a question gets a Stack Overflow redirect. Every draft is validated and stored for a human, never posted.
+> - Reply drafts cite only the earlier issues the model was shown, or ask what is missing; a question gets a Stack Overflow redirect. Every draft is validated, and a reviewer drafts, approves or rejects it on the issue page. Nothing is ever posted.
 >
-> Reviewing and approving the drafts (the rest of Phase 7) is next. Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
+> The reply eval (the last step of Phase 7) is next. Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## What it does
 
