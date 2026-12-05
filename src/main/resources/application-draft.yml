@@ -1,0 +1,5 @@
+# The "draft" profile drafts replies to stored issues (ROADMAP P7.2, DraftCommand). Combine it with "local".
+spring:
+  main:
+    # No web server: the app drafts, then exits.
+    web-application-type: none

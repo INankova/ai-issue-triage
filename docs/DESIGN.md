@@ -161,7 +161,7 @@ sequenceDiagram
   - `CLASSIFY` for open issues only. A closed issue's labels are the maintainers' answer already.
   - `DUPLICATE_CHECK` for an open issue, queued by the `EMBED` handler once the vector is stored, because the check searches with it.
 - **`CLASSIFY` doesn't wait for `EMBED`**, unlike the first version of this diagram: the classifier reads only the issue's text, so the two run side by side, each with its own concurrency limit. If the app ever classifies with few-shot examples from the embedding search (prompt v4, P5.6), `CLASSIFY` must move behind `EMBED`.
-- `DRAFT_REPLY` comes with P7.2.
+- **`DRAFT_REPLY` isn't a job yet.** P7.2 drafts on request (§10), and P7.3 decides how drafts start from the review page. Queued from `CLASSIFY` alone, a draft could run before `EMBED`, and its source search needs the vector.
 
 ## 7. Data model
 
@@ -179,7 +179,7 @@ All schema changes go through Flyway migrations (`src/main/resources/db/migratio
 | `triage_result` | `id`, `issue_id`, `content_hash`, `llm_call_id`, `prompt_version`, `model`, `category`, `is_regression`, `confidence`, `rationale`, `status`, `error`, `attempts`, `created_at` | `status`: `AUTO_ACCEPTED`, `NEEDS_REVIEW` or `INVALID_OUTPUT`. An `INVALID_OUTPUT` row has only `error`; a valid one has every answer field. `attempts` is 2 when the retry was needed. `content_hash` is the issue's at classification time: an unchanged issue reuses its valid result (P3.8). `needs_info` comes back with its ground truth (P3.2) |
 | `duplicate_candidate` | `id`, `issue_id`, `candidates integer[]`, `status`, `duplicate_of_issue_id`, `confidence`, `rationale`, `error`, `llm_call_id`, `prompt_version`, `model`, `attempts`, `created_at` | One row per duplicate check (P5.5), not one per candidate as first planned: the judge answers once for all candidates, so its confidence and rationale belong to the check. `candidates` holds the issue numbers it was shown, nearest first. `status`: `DUPLICATE` (then `duplicate_of_issue_id` names the original), `NOT_DUPLICATE` or `INVALID_OUTPUT` (then only `error`) |
 | `knowledge_source` | `issue_id`, `answer`, `checked_at` | One row per checked closed issue (P7.1). `answer` is the maintainers' comments, or null if none, which keeps the issue out of the search. An issue updated since `checked_at` is checked again. No vector column: the search uses the issue's vector in `issue_embedding` (ADR-0013) |
-| `reply_draft` | `id`, `issue_id`, `llm_call_id`, `body_markdown`, `citations jsonb`, `status`, `created_at` | `status`: `DRAFT`, `APPROVED` or `REJECTED` |
+| `reply_draft` | `id`, `issue_id`, `content_hash`, `status`, `kind`, `body_markdown`, `citations integer[]`, `sources integer[]`, `error`, `llm_call_id`, `prompt_version`, `model`, `attempts`, `created_at` | One row per draft (P7.2). `status`: `DRAFT` or `INVALID_OUTPUT`, and `APPROVED` or `REJECTED` once a human decides (P7.3). `kind`: `ANSWER`, `NEEDS_INFO` or `STACK_OVERFLOW`. `sources` are the issue numbers the model was shown and `citations` the ones the body cites, always a subset. An invalid answer keeps only its `error` |
 | `review_decision` | `id`, `triage_result_id` (unique), `decision`, `corrected_category`, `created_at` | `decision`: `ACCEPT` or `CORRECT`; only a correction has `corrected_category`. One decision per classification, on the newest one (P4.2). A real foreign key instead of the planned `target_type`/`target_id` pair, so the database checks the reference; duplicate and reply reviews get their own column when they come. `reviewer` comes with sign-in (P4.5) |
 | `job` | `id`, `type`, `payload jsonb`, `status`, `attempts`, `max_attempts`, `run_after`, `locked_by`, `locked_at`, `last_error`, `idempotency_key` (unique), `created_at`, `updated_at` | See §11 |
 | `eval_run` | `id`, `dataset`, `classifier`, `model`, `issues`, `macro_f1`, `accuracy`, `coverage_at_95`, `invalid`, `failed_calls`, `cost_usd`, `started_at` | The headline numbers of each eval run, for the dashboard (P4.4). The full report stays in `report.json`. Unique per dataset, classifier and start, so importing earlier reports twice stores them once. The prompt version is part of the classifier name (`LLM-v1`). `model` is NULL for baselines and for reports from before P3.7 |
@@ -357,6 +357,22 @@ The design is two-stage: cheap retrieval first, an expensive judgement only on a
     - hybrid search.
   - **Text from GitHub may hold NUL characters** (U+0000), which PostgreSQL's `text` type can't store. Every writer of GitHub text drops them first (`PostgresText.withoutNul`); the first full build stopped on one.
   - **Limit for the reply eval (P7.4):** the search may return an answer written after the issue was opened. That is right for a live reply, but in an eval on past issues it leaks the future. P7.4 should leave such sources out.
+- **As built (P7.2): drafting.** `ReplyDrafter` (replies module) drafts one reply and stores it in `reply_draft` (§7). It runs on request, from the `draft` command for now and from the review page in P7.3, never as a pipeline job yet (§6.3).
+  - **Three kinds of reply:**
+    - `STACK_OVERFLOW`: when the newest classification is `QUESTION`, a fixed template points to Stack Overflow's `spring-boot` tag (`StackOverflowReply`). No model call, no sources.
+    - `ANSWER`: the model explains what the maintainers said on the earlier issues, and cites each one it uses as `#number`.
+    - `NEEDS_INFO`: when the sources don't answer the issue, the model asks one to three questions about what this issue lacks, and cites nothing.
+  - **Who decides "needs info":** the reply model, after it has seen the sources. The classifier has no such output (§8), and "the sources don't answer this" is only known at this point.
+  - **The prompt** (`prompts/reply/v1.st`) gets the issue and its five nearest sources, each answer cut to 800 characters. Like the triage prompt (§8.3), the issue and the sources sit inside delimiters, and a `<` that would start one of our tags is escaped so the text can't close them. The answer's JSON Schema is sent as structured output.
+  - **Validation** (`ReplyParser`), before anything is stored as a draft:
+    - `kind` is `ANSWER` or `NEEDS_INFO`, and `body` is at most 1,500 characters;
+    - every citation is one of the sources the model was shown;
+    - every `#number` in the body is a citation, and every citation is mentioned in the body;
+    - an `ANSWER` cites at least one source; a `NEEDS_INFO` cites none and asks a question;
+    - the body holds no links. Model output never chooses a URL: the review page turns a citation into a link to its source.
+  - **An invalid answer** gets one retry with the error added, as in triage (§8.4). If the retry is invalid too, the row is stored as `INVALID_OUTPUT` with the error and no body.
+  - **Each draft records** the issue's content hash, the sources shown, the prompt version, the model and the `llm_call` of the last attempt, so P7.3 can tell when an issue was edited after its draft.
+  - **Validation checks the citations, not the truth.** In the first trial with llama3.2 (ROADMAP P7.2), all five drafts were valid, but the one `ANSWER` added claims its sources don't make, and the `NEEDS_INFO` questions were generic. That is why every draft is reviewed, and what the reply eval (P7.4) measures.
 
 ## 11. Background processing
 
@@ -546,7 +562,7 @@ src/main/java/io/github/<username>/triage/
 src/main/resources/
   application.yml (+ -local, -cloud, -demo, -eval profiles)
   db/migration/V1__init.sql …
-  prompts/triage/v1.st   prompts/duplicates/v1.st   prompts/replies/v1.st
+  prompts/triage/v1.st   prompts/duplicate/v1.st   prompts/reply/v1.st
   templates/   static/
 src/test/java/…
 src/test/resources/fixtures/   (recorded API and LLM responses)
