@@ -12,6 +12,8 @@ import io.github.inankova.triage.ingestion.internal.GitHubClient;
 import io.github.inankova.triage.ingestion.internal.GitHubProperties;
 import io.github.inankova.triage.issues.IssueRepository;
 import io.github.inankova.triage.issues.IssueWriter;
+import io.github.inankova.triage.shared.ResilienceRegistries;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.persistence.EntityManager;
 import java.net.URI;
 import java.time.Clock;
@@ -64,8 +66,10 @@ class IssueImportServiceTests {
             @Autowired JdbcClient jdbc) {
         this.entityManager = entityManager;
         this.jdbc = jdbc;
-        GitHubClient client =
-                new GitHubClient(builder, new GitHubProperties(URI.create("https://api.github.com"), "test-token"));
+        GitHubClient client = new GitHubClient(
+                builder,
+                new GitHubProperties(URI.create("https://api.github.com"), "test-token"),
+                ResilienceRegistries.publishingTo(new SimpleMeterRegistry()));
         this.service =
                 new IssueImportService(new IssueSync(client, writer, issues), runs, Clock.fixed(NOW, ZoneOffset.UTC));
     }

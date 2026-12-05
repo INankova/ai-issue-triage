@@ -10,9 +10,12 @@ import java.util.List;
 public interface LlmGateway {
 
     /**
-     * Sends one chat request and waits for the answer.
+     * Sends one chat request and waits for the answer. A call over the rate limit, if one is set, first waits for its
+     * turn (P6.5).
      *
      * @throws LlmException if the model can't be reached or fails; the failed call is logged first
+     * @throws LlmUnavailableException if the call was refused without being sent: the circuit breaker is open after
+     *     repeated failures, or no rate limit permit came in time
      */
     LlmResponse chat(LlmRequest request);
 

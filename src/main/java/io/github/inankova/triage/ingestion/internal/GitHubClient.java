@@ -1,7 +1,15 @@
 package io.github.inankova.triage.ingestion.internal;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import io.github.inankova.triage.shared.ResilienceRegistries;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig.SlidingWindowType;
 import io.github.resilience4j.core.IntervalFunction;
+import io.github.resilience4j.ratelimiter.RateLimiter;
+import io.github.resilience4j.ratelimiter.RateLimiterConfig;
+import io.github.resilience4j.ratelimiter.RequestNotPermitted;
 import io.github.resilience4j.retry.Retry;
 import io.github.resilience4j.retry.RetryConfig;
 import java.net.URI;
@@ -34,14 +42,23 @@ import org.springframework.web.util.UriComponentsBuilder;
  * <p>GitHub splits long lists into pages and puts the address of the next page in the {@code Link} response header.
  * That address uses an opaque cursor, so the client follows it as-is instead of building {@code page=2} itself.
  *
- * <p>Each page request is protected twice (ROADMAP P1.3):
+ * <p>Each request is protected in four ways, from the outside in:
  *
  * <ul>
- *   <li>Rate limits: when GitHub answers 403 or 429 because of a rate limit, the client waits as long as GitHub asks
- *       (the {@code retry-after} or {@code x-ratelimit-reset} header) and tries again, up to three times.
- *   <li>Transient failures: a 5xx response or a network error such as a timeout is retried by Resilience4j, three
- *       attempts in total, waiting 1 s and then 2 s.
+ *   <li>Transient failures (P1.3): a 5xx response or a network error such as a timeout is retried by Resilience4j,
+ *       three attempts in total, waiting 1 s and then 2 s.
+ *   <li>Rate limits (P1.3): when GitHub answers 403 or 429 because of a rate limit, the client waits as long as GitHub
+ *       asks (the {@code retry-after} or {@code x-ratelimit-reset} header) and tries again, up to three times.
+ *   <li>Rate limiter {@code github} (P6.5, ADR-0012): at most 10 requests a second, well below GitHub's secondary
+ *       rate limit (900 points a minute for the REST API, one point per GET). A request over the limit waits for its
+ *       turn.
+ *   <li>Circuit breaker {@code github} (P6.5): it judges the last 10 requests once there are at least 5, and opens when
+ *       half of them or more failed in a transient way. While open it refuses requests at once, without retries; after
+ *       a minute it lets one trial request through, which closes the circuit if GitHub answers.
  * </ul>
+ *
+ * <p>The circuit breaker and the rate limiter see every HTTP request, retries included, and nothing else: a wait for
+ * GitHub's rate limit is neither a slow request nor a request at all.
  */
 @Component
 public class GitHubClient {
@@ -59,6 +76,17 @@ public class GitHubClient {
 
     /** GitHub's advice for a secondary rate limit that doesn't say how long to wait. */
     private static final Duration DEFAULT_RATE_LIMIT_WAIT = Duration.ofMinutes(1);
+
+    /** The name of this client's retry, circuit breaker and rate limiter, as the metrics show it. */
+    private static final String NAME = "github";
+
+    /** How long the circuit stays open before one trial request. */
+    private static final Duration OPEN_FOR = Duration.ofMinutes(1);
+
+    private static final int REQUESTS_PER_SECOND = 10;
+
+    /** The rate limiter spaces requests out rather than refusing them, so a request may wait this long for its turn. */
+    private static final Duration MAX_WAIT_FOR_PERMIT = Duration.ofMinutes(1);
 
     /** An owner and a repository name, such as {@code spring-projects/spring-boot}. */
     private static final Pattern REPO = Pattern.compile("([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)");
@@ -85,15 +113,20 @@ public class GitHubClient {
 
     private final Retry retry;
 
+    private final CircuitBreaker circuitBreaker;
+
+    private final RateLimiter rateLimiter;
+
     @Autowired
-    public GitHubClient(RestClient.Builder builder, GitHubProperties properties) {
-        this(builder, properties, Clock.systemUTC(), Thread::sleep, Duration.ofSeconds(1));
+    public GitHubClient(RestClient.Builder builder, GitHubProperties properties, ResilienceRegistries resilience) {
+        this(builder, properties, resilience, Clock.systemUTC(), Thread::sleep, Duration.ofSeconds(1));
     }
 
-    /** For tests: a fixed clock, a sleeper that only records, and a tiny backoff. */
+    /** For tests: a clock the test controls, a sleeper that only records, and a tiny backoff. */
     GitHubClient(
             RestClient.Builder builder,
             GitHubProperties properties,
+            ResilienceRegistries resilience,
             Clock clock,
             Sleeper sleeper,
             Duration initialBackoff) {
@@ -108,13 +141,38 @@ public class GitHubClient {
                     }
                 })
                 .build();
-        this.retry = Retry.of(
-                "github",
-                RetryConfig.custom()
-                        .maxAttempts(MAX_ATTEMPTS)
-                        .intervalFunction(IntervalFunction.ofExponentialBackoff(initialBackoff, 2.0))
-                        .retryOnException(GitHubClient::isTransient)
-                        .build());
+        this.retry = resilience
+                .retries()
+                .retry(
+                        NAME,
+                        RetryConfig.custom()
+                                .maxAttempts(MAX_ATTEMPTS)
+                                .intervalFunction(IntervalFunction.ofExponentialBackoff(initialBackoff, 2.0))
+                                .retryOnException(GitHubClient::isTransient)
+                                .build());
+        this.circuitBreaker = resilience
+                .circuitBreakers()
+                .circuitBreaker(
+                        NAME,
+                        CircuitBreakerConfig.custom()
+                                .slidingWindow(10, 5, SlidingWindowType.COUNT_BASED)
+                                .failureRateThreshold(50)
+                                // Only GitHub being down or unreachable is a failure. Any other answer, such as 404
+                                // for a missing issue or 429 for a rate limit, counts as a success.
+                                .recordException(GitHubClient::isTransient)
+                                .waitDurationInOpenState(OPEN_FOR)
+                                .permittedNumberOfCallsInHalfOpenState(1)
+                                .clock(clock)
+                                .build());
+        this.rateLimiter = resilience
+                .rateLimiters()
+                .rateLimiter(
+                        NAME,
+                        RateLimiterConfig.custom()
+                                .limitForPeriod(REQUESTS_PER_SECOND)
+                                .limitRefreshPeriod(Duration.ofSeconds(1))
+                                .timeoutDuration(MAX_WAIT_FOR_PERMIT)
+                                .build());
         retry.getEventPublisher()
                 .onRetry(event -> log.warn(
                         "GitHub request failed ({}), retry {} in {} ms",
@@ -285,8 +343,19 @@ public class GitHubClient {
         });
     }
 
-    /** Sends a GET, turns an error status into an exception, and reads a successful response with {@code reader}. */
+    /**
+     * Sends one GET: it takes a permit from the rate limiter, then goes through the circuit breaker. The breaker comes
+     * second so that it times the request alone, not the wait for a permit.
+     *
+     * @throws RequestNotPermitted if no permit came within a minute
+     * @throws CallNotPermittedException if the circuit is open; neither is transient, so neither is retried
+     */
     private <T> T request(URI uri, Function<ConvertibleClientHttpResponse, T> reader) {
+        return rateLimiter.executeSupplier(() -> circuitBreaker.executeSupplier(() -> send(uri, reader)));
+    }
+
+    /** Sends a GET, turns an error status into an exception, and reads a successful response with {@code reader}. */
+    private <T> T send(URI uri, Function<ConvertibleClientHttpResponse, T> reader) {
         return restClient.get().uri(uri).exchange((request, response) -> {
             if (response.getStatusCode().isError()) {
                 int status = response.getStatusCode().value();

@@ -9,6 +9,8 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import io.github.inankova.triage.shared.ResilienceRegistries;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
@@ -258,7 +260,10 @@ class GitHubClientTests {
     }
 
     private GitHubClient client(String token) {
-        return new GitHubClient(builder, new GitHubProperties(URI.create("https://api.github.com"), token));
+        return new GitHubClient(
+                builder,
+                new GitHubProperties(URI.create("https://api.github.com"), token),
+                ResilienceRegistries.publishingTo(new SimpleMeterRegistry()));
     }
 
     private static ClassPathResource fixture(String name) {

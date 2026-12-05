@@ -8,6 +8,8 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import io.github.inankova.triage.shared.ResilienceRegistries;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.time.Clock;
@@ -57,6 +59,7 @@ class GitHubClientRetryTests {
     private final GitHubClient client = new GitHubClient(
             builder,
             new GitHubProperties(URI.create("https://api.github.com"), "test-token"),
+            ResilienceRegistries.publishingTo(new SimpleMeterRegistry()),
             Clock.fixed(NOW, ZoneOffset.UTC),
             sleeps::add,
             Duration.ofMillis(1));

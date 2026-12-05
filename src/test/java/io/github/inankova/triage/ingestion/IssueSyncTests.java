@@ -10,6 +10,8 @@ import io.github.inankova.triage.ingestion.internal.GitHubClient;
 import io.github.inankova.triage.ingestion.internal.GitHubProperties;
 import io.github.inankova.triage.issues.IssueRepository;
 import io.github.inankova.triage.issues.IssueWriter;
+import io.github.inankova.triage.shared.ResilienceRegistries;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -58,8 +60,10 @@ class IssueSyncTests {
 
     IssueSyncTests(@Autowired IssueWriter writer, @Autowired IssueRepository issues, @Autowired JdbcClient jdbc) {
         this.jdbc = jdbc;
-        GitHubClient client =
-                new GitHubClient(builder, new GitHubProperties(URI.create("https://api.github.com"), "test-token"));
+        GitHubClient client = new GitHubClient(
+                builder,
+                new GitHubProperties(URI.create("https://api.github.com"), "test-token"),
+                ResilienceRegistries.publishingTo(new SimpleMeterRegistry()));
         this.sync = new IssueSync(client, writer, issues);
     }
 

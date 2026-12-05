@@ -12,6 +12,8 @@ import io.github.inankova.triage.issues.IssueRepository;
 import io.github.inankova.triage.issues.IssueSnapshot;
 import io.github.inankova.triage.issues.IssueState;
 import io.github.inankova.triage.issues.IssueWriter;
+import io.github.inankova.triage.shared.ResilienceRegistries;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
@@ -55,8 +57,10 @@ class DuplicateDiscussionSyncTests {
             @Autowired JdbcClient jdbc) {
         this.issueWriter = issueWriter;
         this.jdbc = jdbc;
-        GitHubClient client =
-                new GitHubClient(builder, new GitHubProperties(URI.create("https://api.github.com"), "test-token"));
+        GitHubClient client = new GitHubClient(
+                builder,
+                new GitHubProperties(URI.create("https://api.github.com"), "test-token"),
+                ResilienceRegistries.publishingTo(new SimpleMeterRegistry()));
         this.sync = new DuplicateDiscussionSync(client, issues, discussionWriter);
     }
 

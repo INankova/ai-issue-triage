@@ -11,8 +11,10 @@ import io.github.inankova.triage.llm.LlmEmbeddings;
 import io.github.inankova.triage.llm.LlmException;
 import io.github.inankova.triage.llm.LlmRequest;
 import io.github.inankova.triage.llm.LlmResponse;
+import io.github.inankova.triage.llm.LlmUnavailableException;
 import io.github.inankova.triage.llm.internal.LlmCallLog.LlmCall;
 import io.github.inankova.triage.llm.internal.LlmCallLog.Status;
+import io.github.inankova.triage.shared.ResilienceRegistries;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -21,9 +23,12 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -315,6 +320,134 @@ class SpringAiLlmGatewayTests {
                 .withMessageContaining("spring.ai.model.embedding");
     }
 
+    @Test
+    void opensTheCircuitAfterRepeatedFailuresAndStopsCallingTheModel() {
+        // Ollama is down. The circuit breaker judges the last 10 calls once there are at least 5 (ADR-0012).
+        SpringAiLlmGateway gateway = gateway(modelDown(), LOCAL);
+        failFiveTimes(gateway);
+
+        assertThatExceptionOfType(LlmUnavailableException.class)
+                .isThrownBy(() -> gateway.chat(REQUEST))
+                .withMessageContaining("circuit breaker is open");
+        assertThat(prompts).hasSize(5); // the sixth call never reached the model
+        assertThat(loggedCallCount()).isEqualTo(5); // and, as it was never sent, it isn't logged either
+        assertThat(meters.get("resilience4j.circuitbreaker.state")
+                        .tags("name", "llm", "state", "open")
+                        .gauge()
+                        .value())
+                .isEqualTo(1);
+    }
+
+    @Test
+    void letsOneTrialCallThroughAfterTheOpenTimeAndClosesWhenItSucceeds() {
+        AtomicBoolean down = new AtomicBoolean(true);
+        SpringAiLlmGateway gateway = gateway(
+                modelAnswering(() -> {
+                    if (down.get()) {
+                        throw new IllegalStateException("I/O error: Connection refused");
+                    }
+                    return pong(10, 1);
+                }),
+                LOCAL);
+        failFiveTimes(gateway);
+        down.set(false); // Ollama is back, but the circuit stays open until the open time has passed
+        assertThatExceptionOfType(LlmUnavailableException.class).isThrownBy(() -> gateway.chat(REQUEST));
+
+        clock.advance(Duration.ofSeconds(61)); // past the default open time of a minute
+        gateway.chat(REQUEST); // the trial call succeeds, so the circuit closes
+        gateway.chat(REQUEST);
+
+        assertThat(prompts).hasSize(7);
+    }
+
+    @Test
+    void opensAgainWhenTheTrialCallFails() {
+        SpringAiLlmGateway gateway = gateway(modelDown(), LOCAL);
+        failFiveTimes(gateway);
+
+        clock.advance(Duration.ofSeconds(61));
+        assertThatExceptionOfType(LlmException.class).isThrownBy(() -> gateway.chat(REQUEST)); // the trial call
+
+        assertThatExceptionOfType(LlmUnavailableException.class).isThrownBy(() -> gateway.chat(REQUEST));
+        assertThat(prompts).hasSize(6);
+    }
+
+    @Test
+    void staysClosedWhileFewerThanHalfOfTheLastTenCallsFail() {
+        // 4 failures in 10 calls, and never half of the calls so far: one bad answer now and then is no outage.
+        Deque<Boolean> fails =
+                new ArrayDeque<>(List.of(true, false, false, true, false, false, true, false, false, true, false));
+        SpringAiLlmGateway gateway = gateway(
+                modelAnswering(() -> {
+                    if (fails.remove()) {
+                        throw new IllegalStateException("HTTP 500 Internal Server Error");
+                    }
+                    return pong(10, 1);
+                }),
+                LOCAL);
+
+        for (int call = 1; call <= 11; call++) {
+            try {
+                gateway.chat(REQUEST);
+            } catch (LlmException expected) {
+                // a failed call; an LlmUnavailableException would fail the test
+            }
+        }
+
+        assertThat(prompts).hasSize(11);
+    }
+
+    @Test
+    void refusesACallOverTheRateLimitWithoutSendingIt() {
+        // A hosted provider limited to one call a minute, and no time to wait for the next minute.
+        SpringAiLlmGateway gateway =
+                gateway(modelAnswering(() -> pong(10, 1)), LOCAL, new LlmResilienceProperties(null, 1, Duration.ZERO));
+        gateway.chat(REQUEST);
+
+        assertThatExceptionOfType(LlmUnavailableException.class)
+                .isThrownBy(() -> gateway.chat(REQUEST))
+                .withMessageContaining("rate limit");
+        assertThat(prompts).hasSize(1);
+        assertThat(loggedCallCount()).isEqualTo(1);
+        assertThat(meters.get("resilience4j.ratelimiter.available.permissions")
+                        .tags("name", "llm")
+                        .gauge()
+                        .value())
+                .isZero();
+    }
+
+    @Test
+    void hasNoRateLimitUnlessOneIsSet() {
+        // A local Ollama answers one call at a time anyway, so the local profile sets no limit.
+        SpringAiLlmGateway gateway = gateway(modelAnswering(() -> pong(10, 1)), LOCAL);
+
+        for (int call = 1; call <= 100; call++) {
+            gateway.chat(REQUEST);
+        }
+
+        assertThat(prompts).hasSize(100);
+        assertThat(meters.find("resilience4j.ratelimiter.available.permissions").gauge())
+                .isNull();
+    }
+
+    /** A model that is down: every call fails as a stopped Ollama does. */
+    private ChatModel modelDown() {
+        return modelAnswering(() -> {
+            throw new IllegalStateException("I/O error: Connection refused");
+        });
+    }
+
+    /** Five failed calls: enough for the circuit breaker to judge, and all of them failures. */
+    private static void failFiveTimes(SpringAiLlmGateway gateway) {
+        for (int call = 1; call <= 5; call++) {
+            assertThatExceptionOfType(LlmException.class).isThrownBy(() -> gateway.chat(REQUEST));
+        }
+    }
+
+    private int loggedCallCount() {
+        return jdbc.sql("SELECT count(*) FROM llm_call").query(Integer.class).single();
+    }
+
     private static LlmProperties withBudget(String dailyBudgetUsd) {
         return new LlmProperties(
                 "anthropic", new BigDecimal("2"), new BigDecimal("10"), null, new BigDecimal(dailyBudgetUsd));
@@ -348,8 +481,23 @@ class SpringAiLlmGatewayTests {
 
     private SpringAiLlmGateway gateway(
             ChatModel model, Optional<EmbeddingModel> embeddingModel, LlmProperties properties) {
+        return gateway(model, embeddingModel, properties, new LlmResilienceProperties(null, null, null));
+    }
+
+    private SpringAiLlmGateway gateway(ChatModel model, LlmProperties properties, LlmResilienceProperties resilience) {
+        return gateway(model, Optional.empty(), properties, resilience);
+    }
+
+    /** A gateway with its own circuit breaker and rate limiter, which publish their state to {@link #meters}. */
+    private SpringAiLlmGateway gateway(
+            ChatModel model,
+            Optional<EmbeddingModel> embeddingModel,
+            LlmProperties properties,
+            LlmResilienceProperties resilience) {
+        LlmResilience guard =
+                new LlmResilience(resilience, properties, ResilienceRegistries.publishingTo(meters), clock);
         return new SpringAiLlmGateway(
-                model, embeddingModel, new LlmCallLog(jdbc), properties, EMBEDDING, clock, meters);
+                model, embeddingModel, new LlmCallLog(jdbc), properties, EMBEDDING, clock, meters, guard);
     }
 
     /**
