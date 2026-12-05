@@ -81,6 +81,9 @@ triage:
   duplicates:
     # The duplicate judge's prompt in src/main/resources/prompts/duplicate/ (P5.5). Released versions are never edited.
     prompt-version: v1
+  replies:
+    # The suggested-reply prompt in src/main/resources/prompts/reply/ (P7.2). Released versions are never edited.
+    prompt-version: v1
   jobs:
     # Run the background job workers (P6.1). Only the web application has them; the command profiles never do.
     enabled: true

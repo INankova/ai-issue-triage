@@ -15,9 +15,9 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 4. Review UI | 6 | 6 | 10–14 h |
 | 5. Embeddings and duplicates | 6 | 6 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 6 | 12–16 h |
-| 7. Suggested replies | 4 | 1 | 10–14 h |
+| 7. Suggested replies | 4 | 2 | 10–14 h |
 | 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **58** | **≈ 100–140 h** |
+| **Core total** | **68** | **59** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -611,7 +611,7 @@ Design: [DESIGN §11](DESIGN.md#11-background-processing), [ADR-0005](adr/0005-p
     - `CLASSIFY` runs `IssueTriage`, which reuses a valid result for the same text (P3.8);
     - `DUPLICATE_CHECK` runs `DuplicateDetector.check`. The verdict is a suggestion; nothing is closed.
   - **Idempotency keys:** `embed:{id}:{hash}`, `classify:{id}:{hash}:{promptVersion}`, `duplicate-check:{id}:{hash}:{promptVersion}`. The payload is `{"issueId":N}` (`IssueJobPayload`), and the handler reads the current text when it runs.
-  - **Changed from DESIGN §6.3:** `CLASSIFY` doesn't wait for `EMBED`, because the classifier reads only the issue's text. `DRAFT_REPLY` comes with P7.2.
+  - **Changed from DESIGN §6.3:** `CLASSIFY` doesn't wait for `EMBED`, because the classifier reads only the issue's text. `DRAFT_REPLY` was planned for P7.2; it is made on request instead (P7.2 notes).
   - **New public API:** `JobQueue.enqueue(type, payload, key)` in `jobs`; `IssueRepository.findById`.
   - **What it means for a fresh import of the local data:** 20,000 `EMBED`, plus 279 `CLASSIFY` and 279 `DUPLICATE_CHECK` for the open issues. A second import of the same data queues nothing.
   - **Tests:**
@@ -736,8 +736,31 @@ Design: [DESIGN §10](DESIGN.md#10-suggested-replies-rag)
       - the search finds the sources through the HNSW index even when the 50 nearest issues aren't sources.
     - `MaintainerAnswerTests`, `KnowledgeSourceRulesTests` and `IssueCommentSyncTests`.
     - NUL characters: `IssueWriterTests`, `IssueDiscussionWriterTests` and `KnowledgeBaseBuilderTests`, each red with PostgreSQL's error before the fix.
-- [ ] **P7.2 Reply drafting:** grounding and citation rules, the Stack Overflow redirect template for `QUESTION`, and specific follow-up questions for `needsInfo`.
+- [x] **P7.2 Reply drafting:** grounding and citation rules, the Stack Overflow redirect template for `QUESTION`, and specific follow-up questions for `needsInfo`.
   *Done when:* outputs are validated and every citation must come from the retrieved sources.
+  *Done 2026-12-05:*
+  - **`ReplyDrafter`** (replies module) drafts one reply and stores it in `reply_draft` (migration V13), valid or not. Nothing is posted: a human approves a draft in P7.3.
+  - **Three kinds of reply:**
+    - `STACK_OVERFLOW` when the newest classification is `QUESTION`: a fixed template, no model call;
+    - `ANSWER`: what the maintainers said on the nearest answered issues, each one cited as `#number`;
+    - `NEEDS_INFO`: one to three questions about what the issue lacks, citing nothing.
+  - **`needsInfo` comes from the reply model, not the classifier.** The classifier has no such output, and only here is it known whether the sources answer the issue.
+  - **The prompt** `prompts/reply/v1.st` gets the issue and its five nearest sources, each answer cut to 800 characters, inside delimiters that the text can't close. Structured output with the answer's JSON Schema.
+  - **Validation** (`ReplyParser`):
+    - every citation is one of the sources shown, every `#number` in the body is a citation, and every citation is in the body;
+    - an `ANSWER` cites at least one source; a `NEEDS_INFO` cites none and asks a question;
+    - no links in the body, so model output never picks a URL; the review page links the citations;
+    - at most 1,500 characters.
+  - **An invalid answer** gets one retry with the error; a second invalid one is stored as `INVALID_OUTPUT`.
+  - **Changed from DESIGN §6.3:** `DRAFT_REPLY` isn't a pipeline job yet. A draft queued after `CLASSIFY` could run before `EMBED`, and the source search needs the vector. Drafts are made on request: the `draft` command now, the review page in P7.3.
+  - **The real trial** on 5 issues with llama3.2 on CPU ($0):
+    - all 5 valid on the first attempt: 1 `ANSWER`, 3 `NEEDS_INFO`, 1 `STACK_OVERFLOW` for an issue classified as `QUESTION`;
+    - about 1,660 input and 100 output tokens a draft, 16 to 37 s each;
+    - **what validation can't catch:** the `ANSWER` cites two real sources but adds claims that aren't in them, and the `NEEDS_INFO` questions are generic (version, stack trace) even for an enhancement and a build task. Validation checks the citations, not the truth. The reply eval (P7.4) scores groundedness, and a v2 prompt can follow from it.
+  - **Tests:**
+    - `ReplyParserTests`: a valid answer, made-up and unmentioned citations, links, a `NEEDS_INFO` with citations or without a question, wrong types, a too-long body and unreadable JSON.
+    - `ReplyPromptTests`: the golden file `prompts/reply/v1-golden.txt`, with injected `</issue>` and `</answer>` tags escaped and a long answer cut; the text without sources; the retry message.
+    - `ReplyDraftServiceTests` (PostgreSQL): `ANSWER` and `NEEDS_INFO` drafts, the retry, `INVALID_OUTPUT`, the template for `QUESTION` without a model call or a search, an unclassified issue, the stored rows and an unknown issue.
 - [ ] **P7.3 Review and approve replies** in the UI. Never auto-post.
   *Done when:* approval works and is tested.
 - [ ] **P7.4 Reply eval:** a rubric (grounded, cites sources, correct, polite) on ~30 items, scored by an LLM judge with a manual agreement check.

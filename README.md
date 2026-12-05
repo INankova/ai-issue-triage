@@ -16,8 +16,9 @@ A Spring Boot service that triages GitHub issues for a large open-source project
 > - An optional hourly sync catches up with changes whose webhook delivery never arrived.
 >
 > - A knowledge base for suggested replies stores what the maintainers answered on 3,841 closed issues, searchable with the same embeddings.
+> - Reply drafts cite only the earlier issues the model was shown, or ask what is missing; a question gets a Stack Overflow redirect. Every draft is validated and stored for a human, never posted.
 >
-> Drafting the replies (the rest of Phase 7) is next. Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
+> Reviewing and approving the drafts (the rest of Phase 7) is next. Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## What it does
 
@@ -106,6 +107,10 @@ The reason behind each choice is recorded in [docs/adr](docs/adr/).
 # Build the knowledge base for suggested replies: what the maintainers answered on closed issues
 # (about 4,700 GitHub requests, ~30 min; it continues where it stopped)
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=knowledge"
+
+# Draft a suggested reply to stored issues with the local model and save it ($0; numbers separated by commas).
+# Nothing is posted to GitHub: a draft waits for a human.
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local,draft" "-Dspring-boot.run.arguments=--number=52924"
 
 # Rebuild the frozen evaluation datasets in src/test/resources/eval/v1 (issue numbers and labels only)
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=datasets"
