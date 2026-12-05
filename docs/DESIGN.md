@@ -369,6 +369,7 @@ The design is two-stage: cheap retrieval first, an expensive judgement only on a
     | Type | Queued by | Idempotency key | Safe to run again because |
     |---|---|---|---|
     | `SYNC_ISSUE` | a webhook delivery (P6.4, §12) | `github-delivery:{X-GitHub-Delivery}` | the upsert is idempotent |
+    | `SYNC_CHANGES` | the scheduled sync (P6.6, §12) | `sync-changes:{repo}:{minute of the tick}` | the upsert is idempotent, and a second run finds little new |
     | `EMBED` | `IssueTextChanged`, every issue | `embed:{id}:{hash}` | a stored vector from the current text skips the model |
     | `CLASSIFY` | `IssueTextChanged`, open issues | `classify:{id}:{hash}:{promptVersion}` | `IssueTriage` reuses a valid result for the same text (P3.8) |
     | `DUPLICATE_CHECK` | the `EMBED` handler, open issues | `duplicate-check:{id}:{hash}:{promptVersion}` | a second run stores a second verdict; the review page should show the newest |
@@ -398,6 +399,13 @@ The design is two-stage: cheap retrieval first, an expensive judgement only on a
   3. **Rate limiter `github`:** 10 requests a second, below GitHub's secondary limit (900 points a minute for REST, one per `GET`). A request over it waits up to a minute for its turn.
   4. **Circuit breaker `github`:** it opens when half of the last 10 requests (judged from 5) failed in a transient way. While open it refuses at once with `CallNotPermittedException`, which isn't retried. A minute later one trial request decides whether it closes. A `404` or a rate-limit answer is GitHub answering, so it doesn't count.
   - The read timeout stays in the HTTP client (`spring.http.clients.read-timeout`, 30 s).
+- **As built (P6.6): the scheduled incremental sync**, a fallback for webhook deliveries that never arrived.
+  - On each tick of `triage.sync.cron` (every hour on the hour), `ScheduledSync` queues a `SYNC_CHANGES` job per repository in `triage.sync.repositories`. The job runs `IssueSync.syncChanges`, and the upserts start the pipeline for new text.
+  - **It only queues.** Spring's scheduler has a single thread, which also polls the job queue every second; the sync runs on a worker, with retries and the admin page.
+  - **One job per tick:** the key holds the minute of the tick, so instances that tick in the same minute queue one job between them.
+  - **A repository with nothing stored is skipped** with a warning: the import comes first.
+  - **Off by default** (`triage.sync.enabled`): it calls the real GitHub API and queues model work. It only runs in the web application.
+  - **Limit:** a sync that has to wait for GitHub's primary rate limit to reset can run longer than the 10 minutes after which a `RUNNING` job counts as abandoned (§11). It would then run twice, which is safe, because the upsert is idempotent. With a token, a sync uses a few requests out of 5,000 an hour.
 
 **GitHub webhooks**
 - Listen for `issues` events (`opened`, `edited`, `reopened`, `labeled`).

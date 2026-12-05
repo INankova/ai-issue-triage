@@ -69,6 +69,15 @@ triage:
   webhook:
     # The secret set on the GitHub webhook (P6.4), from TRIAGE_WEBHOOK_SECRET. Unset means every delivery is refused.
     secret: ${TRIAGE_WEBHOOK_SECRET:}
+  sync:
+    # The scheduled incremental sync (P6.6), a fallback for webhook deliveries that never arrived. Off by default: it
+    # calls the real GitHub API, and every changed issue it finds queues work for the model. TRIAGE_SYNC_ENABLED=true
+    # turns it on in the web application.
+    enabled: ${TRIAGE_SYNC_ENABLED:false}
+    # When to queue it, as a Spring cron expression (second minute hour day month weekday): every hour on the hour.
+    cron: "0 0 * * * *"
+    # As owner/name. Each needs an import first: the sync fetches what changed since the newest stored update.
+    repositories: spring-projects/spring-boot
   duplicates:
     # The duplicate judge's prompt in src/main/resources/prompts/duplicate/ (P5.5). Released versions are never edited.
     prompt-version: v1
