@@ -10,6 +10,15 @@ spring:
         # 0 makes the same prompt give (almost) the same answer, which classification and evals need.
         temperature: 0.0
 
+management:
+  endpoints:
+    web:
+      exposure:
+        # On your own machine, also show the metrics (P8.1): /actuator/metrics to browse them, and
+        # /actuator/prometheus for Prometheus to scrape (the observability compose profile). A deployed app keeps the
+        # default, health only.
+        include: health, metrics, prometheus
+
 triage:
   llm:
     provider: ollama

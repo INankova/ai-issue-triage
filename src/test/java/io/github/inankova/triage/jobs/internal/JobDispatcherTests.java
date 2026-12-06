@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.inankova.triage.TestcontainersConfiguration;
 import io.github.inankova.triage.jobs.Job;
 import io.github.inankova.triage.jobs.JobHandler;
+import io.github.inankova.triage.jobs.JobLogContext;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -17,9 +20,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
@@ -45,6 +50,9 @@ class JobDispatcherTests {
 
     private final JobStore store;
 
+    /** Keeps the metrics in memory, so a test can read them. */
+    private final MeterRegistry meters = new SimpleMeterRegistry();
+
     JobDispatcherTests(@Autowired JdbcClient jdbc) {
         this.jdbc = jdbc;
         this.store = new JobStore(jdbc);
@@ -66,7 +74,7 @@ class JobDispatcherTests {
         CountingHandler handler = new CountingHandler("EMBED", 3, runs, Duration.ofMillis(5));
         List<JobDispatcher> workers = new ArrayList<>();
         for (int w = 1; w <= 4; w++) {
-            workers.add(new JobDispatcher(store, List.of(handler), BACKOFF, Clock.systemUTC(), "worker-" + w));
+            workers.add(new JobDispatcher(store, List.of(handler), BACKOFF, Clock.systemUTC(), "worker-" + w, meters));
         }
 
         try (ExecutorService pollers = Executors.newFixedThreadPool(workers.size())) {
@@ -96,7 +104,8 @@ class JobDispatcherTests {
         }
         Map<Long, AtomicInteger> runs = new ConcurrentHashMap<>();
         CountingHandler handler = new CountingHandler("CLASSIFY", 3, runs, Duration.ofMillis(30));
-        JobDispatcher worker = new JobDispatcher(store, List.of(handler), BACKOFF, Clock.systemUTC(), "worker-1");
+        JobDispatcher worker =
+                new JobDispatcher(store, List.of(handler), BACKOFF, Clock.systemUTC(), "worker-1", meters);
 
         pollUntil(worker, () -> doneJobs() == 30);
         worker.close();
@@ -147,11 +156,46 @@ class JobDispatcherTests {
     }
 
     @Test
+    void countsEachFailedTryByTypeAndWhetherItWillBeTriedAgain() {
+        TestClock clock = new TestClock(T0);
+        store.enqueue("EMBED", "{}", "embed:1", T0, 2);
+        FlakyHandler handler = new FlakyHandler(Integer.MAX_VALUE); // never works
+
+        runDueJobs(handler, clock); // try 1 of 2 fails: tried again later
+        clock.advance(Duration.ofHours(1));
+        runDueJobs(handler, clock); // try 2 of 2 fails: dead
+
+        assertThat(failedTries("retry")).isEqualTo(1);
+        assertThat(failedTries("dead")).isEqualTo(1);
+    }
+
+    @Test
+    void putsTheJobIdIntoTheLoggingContextWhileTheJobRuns() {
+        long id = store.enqueue("EMBED", "{}", "embed:1", T0).orElseThrow();
+        AtomicReference<String> seen = new AtomicReference<>();
+        JobHandler handler = new JobHandler() {
+            @Override
+            public String type() {
+                return "EMBED";
+            }
+
+            @Override
+            public void handle(Job job) {
+                seen.set(MDC.get(JobLogContext.JOB_ID)); // what each log line of the job carries
+            }
+        };
+
+        runDueJobs(handler, new TestClock(T0));
+
+        assertThat(seen).hasValue(String.valueOf(id));
+    }
+
+    @Test
     void takesBackAJobWhoseWorkerStoppedAnswering() {
         store.enqueue("EMBED", "{}", "embed:1", T0);
         store.claim("EMBED", 1, "a-worker-that-stopped", T0);
         TestClock clock = new TestClock(T0.plus(Duration.ofMinutes(9)));
-        JobDispatcher worker = new JobDispatcher(store, List.of(), BACKOFF, clock, "worker-1");
+        JobDispatcher worker = new JobDispatcher(store, List.of(), BACKOFF, clock, "worker-1", meters);
 
         worker.recoverStale();
         assertThat(row().status()).isEqualTo("RUNNING"); // 9 minutes: maybe still working
@@ -165,7 +209,7 @@ class JobDispatcherTests {
 
     /** One poll, as the scheduler would make it, and then a wait until the jobs it started have finished. */
     private void runDueJobs(JobHandler handler, Clock clock) {
-        try (JobDispatcher worker = new JobDispatcher(store, List.of(handler), BACKOFF, clock, "worker-1")) {
+        try (JobDispatcher worker = new JobDispatcher(store, List.of(handler), BACKOFF, clock, "worker-1", meters)) {
             worker.poll();
         } // close() waits for the jobs the poll started, their outcome recorded
     }
@@ -180,6 +224,13 @@ class JobDispatcherTests {
             worker.poll();
             Thread.sleep(5);
         }
+    }
+
+    private double failedTries(String outcome) {
+        return meters.get("jobs.failed")
+                .tags("type", "EMBED", "outcome", outcome)
+                .counter()
+                .count();
     }
 
     private int doneJobs() {

@@ -20,6 +20,13 @@ spring:
           # A fixed folder for the downloaded model.onnx (about 90 MB). Without it Spring AI makes a new temp folder on
           # every start and downloads the model again (P5.2).
           directory: ${user.home}/.cache/spring-ai-onnx
+    chat:
+      observations:
+        # Spring AI times every chat call and counts its tokens (gen_ai.client.* metrics, P8.1). It could also log the
+        # prompt and the answer, but those hold issue text, which is untrusted input: never logged. Off is the default;
+        # it is set here so that nobody turns it on without seeing this.
+        log-prompt: false
+        log-completion: false
     retry:
       # One attempt only: the llm gateway decides about retries (P3.3), and a hidden retry loop would make a stopped
       # Ollama look like a slow one. Despite its name, Spring AI 2 passes this to Spring Framework's
@@ -98,3 +105,17 @@ management:
     health:
       # Show each component's status (db, diskSpace, ...) but not details such as the database version.
       show-components: always
+  # Only /actuator/health is exposed here, the default. The local profile adds the metrics (P8.1).
+  metrics:
+    distribution:
+      percentiles-histogram:
+        # Time buckets for triage.duration, so Prometheus can work out its p50 and p95 (the Grafana dashboard).
+        triage.duration: true
+
+logging:
+  pattern:
+    # What a log line of a background job carries (P8.1): the job id and the issue, such as
+    # "[42,spring-projects/spring-boot#43481] " (JobLogContext). %replace drops the brackets when both are empty, so
+    # the lines outside a job stay as they were. Structured JSON logs carry the two as fields instead:
+    # LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs.
+    correlation: "%replace([%X{jobId},%X{issue}] ){'^\\[,\\] $', ''}"

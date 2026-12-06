@@ -1,6 +1,8 @@
 package io.github.inankova.triage.triage.internal;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -14,11 +16,14 @@ import io.github.inankova.triage.issues.IssueTextChanged;
 import io.github.inankova.triage.issues.IssueWriter;
 import io.github.inankova.triage.issues.UpsertedIssue;
 import io.github.inankova.triage.jobs.Job;
+import io.github.inankova.triage.jobs.JobLogContext;
 import io.github.inankova.triage.jobs.JobQueue;
 import io.github.inankova.triage.triage.IssueTriage;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
@@ -66,6 +71,24 @@ class ClassifyJobTests {
         job.handle(new Job(1, "CLASSIFY", new IssueJobPayload(issue.id()).toJson(), 1, 5));
 
         then(triage).should().triage(REPO, 101);
+    }
+
+    @Test
+    void putsTheIssueIntoTheLoggingContextBeforeClassifying() throws Exception {
+        UpsertedIssue issue = issueWriter.upsert(snapshot(102));
+        AtomicReference<String> seen = new AtomicReference<>();
+        given(triage.triage(REPO, 102)).willAnswer(call -> {
+            seen.set(MDC.get(JobLogContext.ISSUE)); // what the log lines of the classification carry
+            return null;
+        });
+
+        try {
+            job.handle(new Job(1, "CLASSIFY", new IssueJobPayload(issue.id()).toJson(), 1, 5));
+        } finally {
+            MDC.clear(); // in the app the workers do this after each job
+        }
+
+        assertThat(seen).hasValue(REPO + "#102");
     }
 
     static IssueSnapshot snapshot(int number) {

@@ -3,6 +3,7 @@ package io.github.inankova.triage.ingestion.internal;
 import io.github.inankova.triage.ingestion.IssueSync;
 import io.github.inankova.triage.jobs.Job;
 import io.github.inankova.triage.jobs.JobHandler;
+import io.github.inankova.triage.jobs.JobLogContext;
 import org.springframework.stereotype.Component;
 
 /**
@@ -28,6 +29,7 @@ class SyncIssueJob implements JobHandler {
     @Override
     public void handle(Job job) {
         SyncIssuePayload payload = SyncIssuePayload.fromJson(job.payload());
+        JobLogContext.putIssue(payload.repo(), payload.number());
         sync.syncIssue(payload.repo(), payload.number());
     }
 }

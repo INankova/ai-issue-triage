@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.transaction.BeforeTransaction;
 
 /**
  * The search through the HNSW index when most of the nearest issues are newer (ROADMAP P5.3). The index hands out its
@@ -50,6 +51,12 @@ class SimilarIssueSearchIndexTests {
         this.search = new SimilarIssueSearch(jdbc);
     }
 
+    /** Clears away the rows earlier tests rolled back, or the index can miss rows (DESIGN §16). */
+    @BeforeTransaction
+    void removeRowsThatEarlierTestsRolledBack() {
+        jdbc.sql("VACUUM issue_embedding").update();
+    }
+
     @Test
     void findsTheEarlierIssuesEvenWhenManyNewerOnesAreCloser() {
         float[] query = randomVector();
@@ -62,11 +69,23 @@ class SimilarIssueSearchIndexTests {
         for (int i = 1; i <= 50; i++) {
             embedded(300 + i, "2025-08-01T00:00:00Z", plusNoise(query, 0.1f));
         }
-        jdbc.sql("SET LOCAL enable_seqscan = off").update(); // use the HNSW index even for so few rows
+        // Use the HNSW index even for so few rows. Without sorting either, only the index can hand out the nearest rows
+        // in order; with enable_seqscan alone, PostgreSQL reads the rows through another index and sorts them.
+        jdbc.sql("SET LOCAL enable_seqscan = off").update();
+        jdbc.sql("SET LOCAL enable_sort = off").update();
+        long scansBefore = hnswIndexScans();
 
         assertThat(search.findSimilar(REPO, 200, 5))
                 .extracting(SimilarIssue::number)
                 .containsExactly(101, 102, 103);
+        assertThat(hnswIndexScans()).as("searches through the HNSW index").isGreaterThan(scansBefore);
+    }
+
+    /** How many times this transaction has searched through the HNSW index so far. */
+    private long hnswIndexScans() {
+        return jdbc.sql("SELECT pg_stat_get_xact_numscans('issue_embedding_hnsw'::regclass)")
+                .query(Long.class)
+                .single();
     }
 
     private float[] randomVector() {

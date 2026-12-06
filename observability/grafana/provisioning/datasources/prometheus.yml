@@ -1,0 +1,10 @@
+# Grafana reads the metrics from the Prometheus container of the observability compose profile (P8.1).
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true

@@ -16,8 +16,8 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 5. Embeddings and duplicates | 6 | 6 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 6 | 12–16 h |
 | 7. Suggested replies | 4 | 4 | 10–14 h |
-| 8. Polish and launch | 7 | 0 | 14–20 h |
-| **Core total** | **68** | **61** | **≈ 100–140 h** |
+| 8. Polish and launch | 7 | 1 | 14–20 h |
+| **Core total** | **68** | **62** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -823,8 +823,36 @@ Design: [DESIGN §10](DESIGN.md#10-suggested-replies-rag)
 
 ## Phase 8: Polish and launch (14–20 h)
 
-- [ ] **P8.1 Observability:** the metrics from [DESIGN §15](DESIGN.md#15-observability), Spring AI observations, structured logs, and an optional Grafana profile.
+- [x] **P8.1 Observability:** the metrics from [DESIGN §15](DESIGN.md#15-observability), Spring AI observations, structured logs, and an optional Grafana profile.
   *Done when:* the metrics are visible locally.
+  *Done 2026-12-05:*
+  - **The four missing metrics:**
+    - `triage.duration`: a timer in `TriageService`, by the status the result got or `ERROR`, with histogram buckets;
+    - `jobs.failed`: counted by the workers, by job type and `retry` or `dead`;
+    - `jobs.queue.depth`: pending and running jobs by type, read every 30 seconds (`JobQueueMetrics`);
+    - `github.ratelimit.remaining`: from the header of GitHub's last answer, NaN before the first (`GitHubRateLimitMetrics`).
+  - **Already there:** `llm.tokens` and `llm.cost.usd` (P3.8), and the `resilience4j.*` metrics (P6.5).
+  - **Spring AI observations** (`gen_ai.client.*`) needed no code. Logging the prompt and the answer stays off, because both contain issue text.
+  - **Exposure:** `micrometer-registry-prometheus` serves `/actuator/prometheus`. Only the `local` profile exposes it and `/actuator/metrics`; other profiles keep health only.
+  - **Logs:**
+    - each line of a background job carries `[jobId,issue]` from the MDC (`JobLogContext`);
+    - JSON logs need only `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`.
+  - **Grafana:** an `observability` compose profile with Prometheus, Grafana, a provisioned data source and an "AI Issue Triage" dashboard, on 127.0.0.1 only.
+  - **Checked in the running app:**
+    - one CLASSIFY job, queued in the local database for #52939, called Ollama;
+    - `/actuator/prometheus` then showed `triage_duration_seconds{status="NEEDS_REVIEW"}` (20.7 s), `llm_tokens_total` 799 in / 56 out, the same counts in Spring AI's `gen_ai_client_token_usage_total`, `jobs_queue_depth` for each job type, `github_ratelimit_remaining NaN` and the circuit breakers;
+    - a start with the ECS variable printed JSON log lines.
+  - **Checked with Grafana:**
+    - Prometheus scraped the app (`health: up`);
+    - after two more CLASSIFY jobs, the dashboard showed the triage time (p50 and p95), triaged issues by status, tokens, cost $0, Spring AI's call time and the circuit breakers.
+  - **What the check fixed:**
+    - the GitHub panel was blank, because Grafana doesn't show NaN. Its query now leaves NaN out and the panel says "Not called yet";
+    - the queue and breaker panels got fixed axes, so their zero lines show;
+    - **the stop command:** `docker compose --profile observability down` would also have removed the PostgreSQL container. It has no named volume, so its data would have gone with it. The docs now say `docker compose stop prometheus grafana`, and the check confirmed that the database kept its 20,001 issues.
+  - **Worth knowing:** a counter that first appears at 1 shows no increase in Prometheus until the next event. So right after a start, the rate panels stay empty until a second classification.
+  - **Tests:**
+    - new: `JobQueueMetricsTests`, `GitHubRateLimitMetricsTests`, `TriageServiceTests` (timed by status, `ERROR`, a reused result not timed), `ActuatorMetricsTests` (`/actuator/prometheus` with the app's metrics);
+    - new cases in `JobDispatcherTests` (`jobs.failed`, the job id in the MDC), `ClassifyJobTests` (the issue in the MDC) and `GitHubClientTests` (the header from successful and error answers).
 - [ ] **P8.2 Security pass:** verify the [DESIGN §13](DESIGN.md#13-security-and-privacy) checklist and run the adversarial eval set.
   *Done when:* the injection success rate is 0, or any failures are documented.
 - [ ] **P8.3 Container image:** `spring-boot:build-image` and a `compose.prod.yaml`.

@@ -20,6 +20,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.OptionalLong;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
@@ -116,6 +117,12 @@ public class GitHubClient {
     private final CircuitBreaker circuitBreaker;
 
     private final RateLimiter rateLimiter;
+
+    /**
+     * How many requests GitHub still allows until its limit resets, as its last answer said; empty until it answered.
+     * Volatile, because requests run on many threads and the metrics are read on another.
+     */
+    private volatile OptionalLong rateLimitRemaining = OptionalLong.empty();
 
     @Autowired
     public GitHubClient(RestClient.Builder builder, GitHubProperties properties, ResilienceRegistries resilience) {
@@ -224,6 +231,15 @@ public class GitHubClient {
                 .build(matcher.group(1), matcher.group(2), number);
         return retry.executeSupplier(() ->
                 withinRateLimits(() -> request(uri, response -> response.bodyTo(GitHubIssue.class))));
+    }
+
+    /**
+     * How many requests GitHub still allows until its rate limit resets, from the {@code x-ratelimit-remaining} header
+     * of its last answer, successful or not; empty until GitHub has answered. Shown as {@code github.ratelimit.remaining}
+     * (P8.1).
+     */
+    public OptionalLong rateLimitRemaining() {
+        return rateLimitRemaining;
     }
 
     /** Whether this is a repository as {@code owner/name}, the only form the client accepts. */
@@ -357,6 +373,7 @@ public class GitHubClient {
     /** Sends a GET, turns an error status into an exception, and reads a successful response with {@code reader}. */
     private <T> T send(URI uri, Function<ConvertibleClientHttpResponse, T> reader) {
         return restClient.get().uri(uri).exchange((request, response) -> {
+            recordRateLimit(response.getHeaders());
             if (response.getStatusCode().isError()) {
                 int status = response.getStatusCode().value();
                 String message = errorMessage(response);
@@ -392,6 +409,19 @@ public class GitHubClient {
         boolean mentionsRateLimit =
                 message != null && message.toLowerCase(Locale.ROOT).contains("rate limit");
         return status == 429 || mentionsRateLimit ? DEFAULT_RATE_LIMIT_WAIT : null;
+    }
+
+    /** Keeps the {@code x-ratelimit-remaining} header, which GitHub sends with every answer. */
+    private void recordRateLimit(HttpHeaders headers) {
+        String remaining = headers.getFirst("x-ratelimit-remaining");
+        if (remaining == null) {
+            return;
+        }
+        try {
+            rateLimitRemaining = OptionalLong.of(Long.parseLong(remaining.trim()));
+        } catch (NumberFormatException notANumber) {
+            // A proxy may change headers; a metric is not worth failing the request for.
+        }
     }
 
     private void sleep(Duration duration) {

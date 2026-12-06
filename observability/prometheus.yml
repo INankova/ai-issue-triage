@@ -1,0 +1,11 @@
+# Prometheus for the observability compose profile (P8.1): reads the app's metrics every 15 seconds.
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: ai-issue-triage
+    # Served by the app with the local profile (application-local.yml).
+    metrics_path: /actuator/prometheus
+    static_configs:
+      # The app runs on the host, outside Docker (compose.yaml adds this name).
+      - targets: ['host.docker.internal:8080']

@@ -2,6 +2,9 @@ package io.github.inankova.triage.jobs.internal;
 
 import io.github.inankova.triage.jobs.Job;
 import io.github.inankova.triage.jobs.JobHandler;
+import io.github.inankova.triage.jobs.JobLogContext;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -14,6 +17,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.scheduling.annotation.Scheduled;
 
 /**
@@ -47,13 +51,22 @@ class JobDispatcher implements AutoCloseable {
 
     private final String workerId;
 
+    private final MeterRegistry meters;
+
     private final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
 
     /**
      * @param workerId stored in {@code locked_by} for each job this dispatcher claims
+     * @param meters where {@code jobs.failed} is counted (DESIGN §15)
      * @throws IllegalArgumentException if two handlers run the same type, or one has a concurrency below 1
      */
-    JobDispatcher(JobStore store, List<JobHandler> handlers, Backoff backoff, Clock clock, String workerId) {
+    JobDispatcher(
+            JobStore store,
+            List<JobHandler> handlers,
+            Backoff backoff,
+            Clock clock,
+            String workerId,
+            MeterRegistry meters) {
         Set<String> types = new HashSet<>();
         for (JobHandler handler : handlers) {
             if (!types.add(handler.type())) {
@@ -71,6 +84,7 @@ class JobDispatcher implements AutoCloseable {
         this.backoff = backoff;
         this.clock = clock;
         this.workerId = workerId;
+        this.meters = meters;
     }
 
     /** Claims and starts due jobs, and returns without waiting for them. In the app the scheduler calls it every second. */
@@ -113,6 +127,7 @@ class JobDispatcher implements AutoCloseable {
 
     /** Runs one job, records how it ended and frees its slot. */
     private void run(HandlerSlots slots, Job job) {
+        MDC.put(JobLogContext.JOB_ID, String.valueOf(job.id())); // on every log line of this job, its handler's too
         try {
             slots.handler().handle(job);
             if (!store.complete(job, clock.instant())) {
@@ -125,6 +140,7 @@ class JobDispatcher implements AutoCloseable {
             recordFailure(job, e);
         } finally {
             slots.free().release();
+            MDC.clear(); // the job id and whatever the handler added, such as the issue
         }
     }
 
@@ -134,7 +150,13 @@ class JobDispatcher implements AutoCloseable {
                 ? e.getClass().getSimpleName()
                 : e.getClass().getSimpleName() + ": " + e.getMessage();
         Instant now = clock.instant();
-        if (job.attempts() < job.maxAttempts()) {
+        boolean triedAgain = job.attempts() < job.maxAttempts();
+        Counter.builder("jobs.failed")
+                .description("Failed job tries, by job type and whether the job will be tried again")
+                .tags("type", job.type(), "outcome", triedAgain ? "retry" : "dead")
+                .register(meters)
+                .increment();
+        if (triedAgain) {
             Instant next = now.plus(backoff.delay(job.attempts()));
             log.warn(
                     "Job {} ({}) failed on try {} of {}, next try at {}: {}",
