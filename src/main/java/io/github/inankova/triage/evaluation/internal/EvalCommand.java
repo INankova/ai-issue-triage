@@ -18,6 +18,7 @@ import io.github.inankova.triage.evaluation.ReportFiles;
 import io.github.inankova.triage.evaluation.SplitPlan;
 import io.github.inankova.triage.evaluation.TrainPool;
 import io.github.inankova.triage.evaluation.TrainPool.Example;
+import io.github.inankova.triage.ingestion.IssueSync;
 import io.github.inankova.triage.issues.Issue;
 import io.github.inankova.triage.issues.IssueRepository;
 import io.github.inankova.triage.llm.LlmGateway;
@@ -59,6 +60,9 @@ import org.springframework.stereotype.Component;
  * the database, runs the classifier and writes {@code report.json} and {@code summary.md} to a new folder under
  * {@code eval-output/} (git-ignored). For the language model it also sums up the logged calls of the run. The headline
  * numbers also go to {@code eval_run}, for the metrics dashboard (P4.4).
+ *
+ * <p>With {@code --eval.fetch-missing} it first fetches the dataset issues that aren't stored from GitHub. The eval in
+ * GitHub Actions needs that, as it starts with an empty database (P8.5, {@code .github/workflows/eval.yml}).
  */
 @Component
 @Profile("eval")
@@ -94,6 +98,8 @@ class EvalCommand implements ApplicationRunner {
 
     private final EvalRunStore runs;
 
+    private final MissingIssues missingIssues;
+
     private final Clock clock;
 
     EvalCommand(
@@ -102,12 +108,14 @@ class EvalCommand implements ApplicationRunner {
             LlmGateway gateway,
             LlmUsage llmUsage,
             EvalRunStore runs,
+            IssueSync sync,
             Clock clock) {
         this.issues = issues;
         this.triage = triage;
         this.gateway = gateway;
         this.llmUsage = llmUsage;
         this.runs = runs;
+        this.missingIssues = new MissingIssues(issues, sync);
         this.clock = clock;
     }
 
@@ -118,6 +126,11 @@ class EvalCommand implements ApplicationRunner {
         List<DatasetRow> rows = DatasetFiles.readSplit(arguments.datasetFile(DATASETS));
         if (arguments.perCategory() != null) {
             rows = DatasetSample.stratified(rows, arguments.perCategory(), SplitPlan.V1.seed());
+        }
+        if (arguments.fetchMissing()) {
+            int fetched = missingIssues.fetch(
+                    REPO, rows.stream().map(DatasetRow::number).toList());
+            log.info("Fetched {} dataset issues that weren't stored from GitHub", fetched);
         }
         boolean usesModel = arguments.classifier().equalsIgnoreCase("llm");
         Classifier classifier = switch (arguments.classifier().toLowerCase(Locale.ROOT)) {
@@ -151,7 +164,6 @@ class EvalCommand implements ApplicationRunner {
                 folder.toAbsolutePath());
     }
 
-    /** Pairs each dataset row with its issue's title and body. Every issue must be in the database. */
     /**
      * The train pool with its issues' text and embeddings, for the kNN baseline and few-shot examples (P5.6). Embedding
      * the 2,264 train issues with the ONNX model takes about a minute; every call goes through the llm gateway.
@@ -175,6 +187,7 @@ class EvalCommand implements ApplicationRunner {
                 examples, texts -> gateway.embed(EMBEDDING_PURPOSE, texts).vectors(), EMBEDDING_BATCH);
     }
 
+    /** Pairs each dataset row with its issue's title and body. Every issue must be in the database. */
     private List<EvalCase> casesFor(List<DatasetRow> rows) {
         List<Integer> numbers = rows.stream().map(DatasetRow::number).toList();
         Map<Integer, Issue> byNumber = issues.findByRepoAndNumberIn(REPO, numbers).stream()
@@ -183,7 +196,7 @@ class EvalCommand implements ApplicationRunner {
                 numbers.stream().filter(number -> !byNumber.containsKey(number)).toList();
         if (!missing.isEmpty()) {
             throw new IllegalStateException(missing.size() + " dataset issues are not in the database, for example #"
-                    + missing.getFirst() + ". Import the issues first (docs/DATA.md).");
+                    + missing.getFirst() + ". Import the issues first (docs/DATA.md), or add --eval.fetch-missing.");
         }
         return rows.stream()
                 .map(row -> {

@@ -71,7 +71,7 @@ Details: [docs/DESIGN.md](docs/DESIGN.md)
 | LLM, prompt v1, free-text JSON | llama3.2 3B, local CPU | 0.472 | 0% | $0 | 5.4 s |
 | LLM, final: prompt v1 + structured output | llama3.2 3B, local CPU | **0.502** | 0% | $0 | 5.4 s |
 
-How these numbers are produced: [docs/EVALUATION.md](docs/EVALUATION.md)
+How these numbers are produced: [docs/EVALUATION.md](docs/EVALUATION.md). A GitHub Actions workflow, [Eval](.github/workflows/eval.yml), runs the same local model on 20 dev issues whenever it is started from the Actions tab, and shows the summary on the run's page.
 
 What they say so far ([details](docs/EVALUATION.md#8-experiment-log)):
 - A small local model beats the keyword rules clearly, at $0.

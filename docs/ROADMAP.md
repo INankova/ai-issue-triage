@@ -922,6 +922,15 @@ Design: [DESIGN §10](DESIGN.md#10-suggested-replies-rag)
       - a copied connection string can lose its `postgresql://`, so the README checks for it.
 - [ ] **P8.5 Eval in GitHub Actions:** an `eval.yml` workflow (manual trigger) that runs a small local model with Ollama on a ~20-issue subset (free on public repositories) and puts a summary in the job output. Switch it to the hosted model once S9 is done.
   *Done when:* a run completes and shows its summary.
+  - **Built:**
+    - `.github/workflows/eval.yml` runs by hand, with a prompt version, and on pull requests that change it;
+    - Ollama 0.40.19 runs in a container, the same version as on the laptop, and the 2 GB model is cached between runs;
+    - `classification-v1-dev-20` has 4 dev issues of each category;
+    - the new `--eval.fetch-missing` reads the 20 issues from GitHub into the empty database, so no issue text goes into git;
+    - the summary goes to the run's page.
+  - **No pass/fail threshold:** on 20 issues one issue is 5 points of accuracy, so a 3-point gate would fail by chance (EVALUATION §7).
+  - **Checked on the laptop the way the workflow runs:** empty database, 20 issues fetched, macro-F1 0.595 and accuracy 65% in 2.8 min. That is the baseline in the experiment log.
+  - **Left:** the first run in GitHub Actions.
 - [ ] **P8.6 Final README:** GIF or 2-minute video, architecture diagram, results tables, decisions, limitations, and "How I used AI tools".
   *Done when:* someone who hasn't seen the project understands it in 2 minutes.
 - [ ] **P8.7 API docs and developer ergonomics:** springdoc OpenAPI UI and `http/` request files for the IntelliJ HTTP client.

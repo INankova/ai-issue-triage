@@ -19,9 +19,17 @@ import org.springframework.boot.ApplicationArguments;
  * @param classifier the classifier name, for example {@code b0}
  * @param examples how many few-shot examples from the train pool the LLM gets per issue ({@code --eval.examples}, P5.6);
  *     0 for none
+ * @param fetchMissing whether dataset issues that aren't stored are first fetched from GitHub
+ *     ({@code --eval.fetch-missing}, P8.5); without it a missing issue stops the run
  */
 record EvalArguments(
-        String dataset, String version, String split, Integer perCategory, String classifier, int examples) {
+        String dataset,
+        String version,
+        String split,
+        Integer perCategory,
+        String classifier,
+        int examples,
+        boolean fetchMissing) {
 
     /** Only dev and test are measured; the train pool is for few-shot examples and kNN (EVALUATION §2.2). */
     private static final Pattern DATASET = Pattern.compile("classification-(v\\d+)-(dev|test)(?:-(\\d+))?");
@@ -50,7 +58,9 @@ record EvalArguments(
         if (examples < 0) {
             throw new IllegalArgumentException("--eval.examples must be 0 or more; got: " + examples);
         }
-        return new EvalArguments(dataset, name.group(1), name.group(2), perCategory, classifier, examples);
+        boolean fetchMissing = arguments.containsOption("eval.fetch-missing"); // a flag, without a value
+        return new EvalArguments(
+                dataset, name.group(1), name.group(2), perCategory, classifier, examples, fetchMissing);
     }
 
     /** The split file to measure, for example {@code <root>/v1/dev.csv}. */
