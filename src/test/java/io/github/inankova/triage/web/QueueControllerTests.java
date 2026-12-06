@@ -80,6 +80,8 @@ class QueueControllerTests {
                 .containsSubsequence("Output stayed invalid", "Model was unsure", "Model was fairly sure")
                 .contains("id=\"count-needs-review\">2<")
                 .contains("id=\"count-invalid-output\">1<")
+                // a count that waits for a human is highlighted, but only when it isn't 0 (P8.6)
+                .contains("<div class=\"count waiting\"><strong id=\"count-invalid-output\">")
                 .contains("id=\"count-reviewed\">5<")
                 .contains("id=\"count-auto-accepted\">1<")
                 .contains("href=\"/issues/113\"");
@@ -92,6 +94,8 @@ class QueueControllerTests {
         assertThat(mvc.get().uri("/queue").exchange())
                 .bodyText()
                 .contains("Nothing waits for review.")
-                .contains("id=\"count-reviewed\">3<");
+                .contains("id=\"count-reviewed\">3<")
+                .contains("<div class=\"count\"><strong id=\"count-needs-review\">0<")
+                .contains("<div class=\"count\"><strong id=\"count-invalid-output\">0<");
     }
 }

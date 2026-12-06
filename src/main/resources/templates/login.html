@@ -5,16 +5,25 @@
 <header th:replace="~{fragments/page :: header}"></header>
 <main class="narrow">
     <h1>Sign in</h1>
-    <p class="intro">Reviewers sign in to accept or correct classifications. Anyone can browse without an account.</p>
 
-    <p th:if="${param.error}" class="error">Wrong username or password.</p>
+    <!-- The read-only demo has no reviewer account (`demo`, from DemoNoticeAdvice), so it shows no form (P8.6). -->
+    <p th:if="${demo == true}" class="intro">
+        Signing in is off in this read-only demo: it has no reviewer account. Anyone can browse
+        <a href="/issues">the issues</a> without one.
+    </p>
 
-    <!-- Spring Security reads the username and password fields; th:action adds the CSRF token. -->
-    <form class="login card" method="post" th:action="@{/login}">
-        <label>Username <input type="text" name="username" autocomplete="username" required autofocus></label>
-        <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
-        <button type="submit" class="primary">Sign in</button>
-    </form>
+    <th:block th:unless="${demo == true}">
+        <p class="intro">Reviewers sign in to accept or correct classifications. Anyone can browse without an account.</p>
+
+        <p th:if="${param.error}" class="error">Wrong username or password.</p>
+
+        <!-- Spring Security reads the username and password fields; th:action adds the CSRF token. -->
+        <form class="login card" method="post" th:action="@{/login}">
+            <label>Username <input type="text" name="username" autocomplete="username" required autofocus></label>
+            <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+            <button type="submit" class="primary">Sign in</button>
+        </form>
+    </th:block>
 </main>
 </body>
 </html>

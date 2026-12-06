@@ -20,9 +20,9 @@
 
     <th:block th:if="${reply != null}">
         <p>
-            <span class="category" th:text="${draft.kind()} ?: 'NO VALID REPLY'">ANSWER</span>
+            <span class="category" th:text="${draft.kind() != null} ? ${@formats.words(draft.kind())} : 'No valid reply'">Answer</span>
             <span class="status" th:classappend="${#strings.toLowerCase(draft.status())}"
-                  th:text="${draft.status()}">DRAFT</span>
+                  th:text="${@formats.words(draft.status())}">Draft</span>
         </p>
 
         <p th:if="${reply.issueChanged()}" class="warning">
@@ -52,8 +52,8 @@
         </th:block>
 
         <p class="when" th:if="${draft.model() != null}"
-           th:text="${draft.model()} + ', prompt ' + ${draft.promptVersion()} + ', ' + ${draft.attempts()} + ' attempt(s), drafted ' + ${@formats.utc(reply.createdAt())}">
-            llama3.2, prompt v1, 1 attempt(s), drafted 2026-12-05 12:00 UTC
+           th:text="${draft.model()} + ', prompt ' + ${draft.promptVersion()} + ', ' + ${@formats.attempts(draft.attempts())} + ', drafted ' + ${@formats.utc(reply.createdAt())}">
+            llama3.2, prompt v1, 1 attempt, drafted 2026-12-05 12:00 UTC
         </p>
         <p class="when" th:if="${draft.model() == null}"
            th:text="'Fixed template ' + ${draft.promptVersion()} + ', drafted ' + ${@formats.utc(reply.createdAt())}">

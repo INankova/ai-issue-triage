@@ -48,6 +48,7 @@ class SimilarIssuesControllerTests {
                 .containsSubsequence("Port setting ignored", "&lt;script&gt;") // in order, and escaped
                 .contains("href=\"https://github.com/spring-projects/spring-boot/issues/101\"")
                 .contains("0.91")
+                .contains("how close each one is, from 0 to 1") // what the number means, on the page (P8.6)
                 .contains("2024-01-10")
                 .doesNotContain("<script>alert")
                 .doesNotContain("<html"); // a fragment, not a whole page

@@ -10,8 +10,9 @@ public interface LlmUsage {
     LlmUsageSummary summarize(String purpose, Instant from, Instant to);
 
     /**
-     * Sums up every call per day (UTC) over the last {@code days} days, today included, newest day first (P4.4). A day
-     * without calls isn't listed.
+     * Sums up every call per day (UTC) over {@code days} days up to the newest call's day, newest day first (P4.4). It
+     * counts back from the newest call rather than from today, so a snapshot of old data still shows its days (P8.6). A
+     * day without calls isn't listed.
      */
     List<DailyUsage> perDay(int days);
 }

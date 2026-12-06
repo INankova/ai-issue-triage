@@ -68,7 +68,9 @@ class ReplyControllerTests {
         assertThat(panel)
                 .bodyText()
                 .contains("id=\"reply\"")
-                .contains("ANSWER")
+                .contains(">Answer<") // the kind and status read as words (P8.6)
+                .contains(">Draft<")
+                .contains("1 attempt, drafted")
                 .contains("The environment variable wins, as explained in ")
                 .contains("<a href=\"https://github.com/spring-projects/spring-boot/issues/101\"")
                 .contains("SERVER_PORT wins over application.properties") // the sources, for checking the claims

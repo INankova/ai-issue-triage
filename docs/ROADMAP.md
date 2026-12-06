@@ -16,8 +16,8 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 5. Embeddings and duplicates | 6 | 6 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 6 | 12–16 h |
 | 7. Suggested replies | 4 | 4 | 10–14 h |
-| 8. Polish and launch | 7 | 1 | 14–20 h |
-| **Core total** | **68** | **62** | **≈ 100–140 h** |
+| 8. Polish and launch | 8 | 6 | 14–20 h |
+| **Core total** | **69** | **67** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -935,9 +935,37 @@ Design: [DESIGN §10](DESIGN.md#10-suggested-replies-rag)
     - p50 7.0 s per call;
     - 4 min 8 s in all: 57 s to start Ollama and download the model, 2 min 55 s for the eval.
   - **What it found:** the model cache wasn't saved. Ollama writes a metadata file after the pull, as root, so the `chown` that followed the pull missed it and the cache step couldn't read it. The `chown` now runs in a last step, after Ollama has stopped.
-- [ ] **P8.6 Final README:** GIF or 2-minute video, architecture diagram, results tables, decisions, limitations, and "How I used AI tools".
+- [x] **P8.6 UX polish:** fix what a walk through the live demo's pages found, before the README's screenshots are taken. That covers the demo's cost table, which empties as its snapshot ages, the layout on a phone, a disagreement shown by colour alone, the issue page's order, internal names on the pages, and the demo's dead ends. Added after P8.5, so the steps after it moved up by one.
+  *Done when:* on a 375 px wide screen no page scrolls sideways, every finding the step takes on is fixed, and `verify` is green.
+  - **The demo's cost table:** its 14 days now count back from the newest logged call, not from today, so a snapshot of old data keeps showing its days. On a laptop that is still logging calls the table looks as before.
+  - **A phone:**
+    - a wide table scrolls sideways inside a wrapper, so the page itself doesn't;
+    - the issue page's two cards stack;
+    - the navigation wraps, and the margins shrink.
+  - **Measured at 375 px:** the issues list, the review queue, an issue page with its similar issues, the dashboard and the sign-in page all fit the screen.
+  - **Not by colour alone:**
+    - in the issues table a disagreement also gets a ≠, with words for a screen reader;
+    - the issue page says "≠ Differs from the maintainers" or "✓ Matches the maintainers".
+  - **The issue page's order:** the issue text comes first, then whether the model agrees, then the model's and the maintainers' answers.
+  - **Internal names:**
+    - statuses and reply kinds read as words ("Needs review", not `NEEDS_REVIEW`);
+    - "1 attempt" and "2 attempts" replace "attempt(s)".
+  - **The demo's dead ends:**
+    - the sign-in page says signing in is off in the read-only demo, instead of showing a form nobody can use;
+    - the dashboard says reviewing is off, instead of asking for reviews.
+  - **Smaller fixes:**
+    - the header marks the current page and links to the source on GitHub;
+    - the dashboard opens with its main result in one sentence;
+    - the similar-issues panel explains its numbers;
+    - the queue highlights only counts above 0;
+    - a suggested reply reads in the page's font.
+  - **What the phone check found:** the screen-reader texts are positioned absolutely, so they escaped the scrolling wrapper and stretched the page to 680 px. Giving the wrapper `position: relative` keeps them inside it.
+  - **Left out:**
+    - a "next in queue" link;
+    - the old LLM-v1 eval rows that have no model name, which is a data problem, not a page problem.
+- [ ] **P8.7 Final README:** GIF or 2-minute video, architecture diagram, results tables, decisions, limitations, and "How I used AI tools".
   *Done when:* someone who hasn't seen the project understands it in 2 minutes.
-- [ ] **P8.7 API docs and developer ergonomics:** springdoc OpenAPI UI and `http/` request files for the IntelliJ HTTP client.
+- [ ] **P8.8 API docs and developer ergonomics:** springdoc OpenAPI UI and `http/` request files for the IntelliJ HTTP client.
   *Done when:* both are committed and work.
 
 🏁 **M5: launch**
