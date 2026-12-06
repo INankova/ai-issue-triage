@@ -51,4 +51,18 @@ class DemoIssuePageTests {
                 .doesNotContain("href=\"/login\"")
                 .doesNotContain("hx-post");
     }
+
+    @Test
+    void showsNoFormAnywhereInTheDemo() {
+        // The tabs on the issue page are radio inputs, but outside any form (P8.7): the demo still has nothing to send.
+        given(results.find("spring-projects/spring-boot", 102))
+                .willReturn(Optional.of(IssuesControllerTests.detail("Wrong default in the docs", "Body text")));
+
+        assertThat(mvc.get().uri("/issues/102").exchange())
+                .bodyText()
+                .doesNotContain("<form")
+                .doesNotContain("href=\"/login\"")
+                .contains("Reviewing is off in this read-only demo.")
+                .contains("Drafting and reviewing replies is off in this read-only demo.");
+    }
 }

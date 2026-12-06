@@ -4,6 +4,7 @@
 <body>
 <header th:replace="~{fragments/page :: header(current='queue')}"></header>
 <main>
+    <th:block th:replace="~{fragments/page :: top}"></th:block>
     <h1>Review queue</h1>
     <p class="intro">
         Issues that still need a human, least certain first: no answer at all, then the lowest confidence.
@@ -12,14 +13,14 @@
 
     <!-- Every classified issue counts once, by its newest classification. A count that waits for a human is
          highlighted only when it isn't 0 (P8.6). -->
-    <div class="counts">
-        <div class="count" th:classappend="${queue.needsReview() > 0} ? 'waiting'"><strong id="count-needs-review" th:text="${queue.needsReview()}">2</strong>Needs review</div>
-        <div class="count" th:classappend="${queue.invalidOutput() > 0} ? 'waiting'"><strong id="count-invalid-output" th:text="${queue.invalidOutput()}">1</strong>Invalid output</div>
-        <div class="count"><strong id="count-reviewed" th:text="${queue.reviewed()}">5</strong>Reviewed</div>
-        <div class="count"><strong id="count-auto-accepted" th:text="${queue.autoAccepted()}">0</strong>Auto-accepted</div>
+    <div class="tiles">
+        <div class="tile" th:classappend="${queue.needsReview() > 0} ? 'waiting'"><strong id="count-needs-review" th:text="${queue.needsReview()}">2</strong>Needs review</div>
+        <div class="tile" th:classappend="${queue.invalidOutput() > 0} ? 'waiting'"><strong id="count-invalid-output" th:text="${queue.invalidOutput()}">1</strong>Invalid output</div>
+        <div class="tile"><strong id="count-reviewed" th:text="${queue.reviewed()}">5</strong>Reviewed</div>
+        <div class="tile"><strong id="count-auto-accepted" th:text="${queue.autoAccepted()}">0</strong>Auto-accepted</div>
     </div>
 
-    <p th:if="${queue.waiting().empty}" class="empty">Nothing waits for review.</p>
+    <p th:if="${queue.waiting().empty}" class="empty">Nothing waits for review. New issues join the queue when the model is unsure of them.</p>
 
     <th:block th:unless="${queue.waiting().empty}">
         <table th:replace="~{issues/table :: table(${queue.waiting()})}"></table>

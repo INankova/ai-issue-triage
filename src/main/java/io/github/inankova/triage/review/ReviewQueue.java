@@ -3,6 +3,7 @@ package io.github.inankova.triage.review;
 import io.github.inankova.triage.triage.TriageStatus;
 import io.github.inankova.triage.triage.TriagedIssue;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * What waits for a reviewer, and how every classified issue splits up (ROADMAP P4.3). Each issue counts once, by its
@@ -18,6 +19,14 @@ public record ReviewQueue(List<TriagedIssue> waiting, int reviewed, int autoAcce
         return waiting.stream()
                 .filter(issue -> issue.status() == TriageStatus.NEEDS_REVIEW)
                 .count();
+    }
+
+    /**
+     * The issue a reviewer is offered after deciding on one (P8.7): the least certain undecided issue, since
+     * {@code waiting} is sorted that way. Empty when nothing waits.
+     */
+    public Optional<TriagedIssue> next() {
+        return waiting.stream().findFirst();
     }
 
     public long invalidOutput() {

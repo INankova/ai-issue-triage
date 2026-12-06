@@ -4,87 +4,129 @@
 <body>
 <header th:replace="~{fragments/page :: header(current='issues')}"></header>
 <main th:with="latest=${issue.latest()}">
-    <p><a href="/issues">← All issues</a> · <a href="/queue">Review queue</a></p>
-    <h1><span class="muted" th:text="'#' + ${issue.number()}">#102</span> <span th:text="${issue.title()}">Title</span></h1>
-    <p><a th:href="${issue.htmlUrl()}" th:text="${issue.htmlUrl()}" rel="noopener">GitHub link</a></p>
-
-    <!-- The issue text comes first, because a reviewer reads the issue before judging the answer (P8.6). A long text
-         scrolls inside its box. hx-disable: htmx ignores any hx-* attributes in here. th:text escapes them already;
-         this is a second guard. -->
-    <section hx-disable>
-        <h2>Issue text</h2>
-        <pre class="body" th:text="${issue.body()} ?: '(no text)'">Body text</pre>
-    </section>
-
-    <p th:if="${latest.category() != null and issue.actual() != null}" class="match"
-       th:classappend="${latest.category() == issue.actual()} ? 'agrees' : 'disagrees'"
-       th:text="${latest.category() == issue.actual()} ? '✓ Matches the maintainers' : '≠ Differs from the maintainers'">
-        ≠ Differs from the maintainers
+    <th:block th:replace="~{fragments/page :: top}"></th:block>
+    <p class="crumb"><a href="/issues">Issues</a> / <a href="/queue">Review queue</a></p>
+    <h1><span class="issue-number" th:text="'#' + ${issue.number()}">#102</span> <span th:text="${issue.title()}">Title</span></h1>
+    <p class="meta">
+        <span class="status" th:classappend="${#strings.toLowerCase(latest.status())}"
+              th:text="${@formats.words(latest.status())}">Needs review</span>
+        · <a th:href="${issue.htmlUrl()}" rel="noopener">View on GitHub ↗</a>
     </p>
 
-    <div class="columns">
-        <section class="card">
-            <h2>Model</h2>
-            <dl>
-                <dt>Category</dt>
-                <dd><span class="category" th:text="${latest.category()} ?: 'no answer'">BUG</span></dd>
-                <dt>Regression</dt>
-                <dd th:text="${latest.regression() != null} ? (${latest.regression()} ? 'yes' : 'no') : '–'">no</dd>
-                <dt>Confidence</dt>
-                <dd th:text="${latest.confidence() != null} ? ${#numbers.formatDecimal(latest.confidence(), 1, 2, 'POINT')} : '–'">0.60</dd>
-                <dt>Status</dt>
-                <dd><span class="status" th:classappend="${#strings.toLowerCase(latest.status())}"
-                          th:text="${@formats.words(latest.status())}">Needs review</span></dd>
-                <dt th:text="${latest.rationale() != null} ? 'Rationale' : 'Why there is no answer'">Rationale</dt>
-                <dd th:text="${latest.rationale()} ?: ${latest.error()}">The docs describe the wrong default.</dd>
-                <dt>Made by</dt>
-                <dd th:text="${latest.model()} + ', prompt ' + ${latest.promptVersion()} + ', ' + ${@formats.attempts(latest.attempts())} + ', ' + ${@formats.utc(latest.classifiedAt())}">
-                    llama3.2, prompt v1
-                </dd>
-            </dl>
-        </section>
+    <!-- Two columns (P8.7): the issue on the left, the decision on the right. On a phone they stack in the order a
+         reviewer works: the text, the decision, then the tabs (app.css). -->
+    <div class="issue-layout">
+        <div class="issue-main">
+            <!-- The issue text comes first, because a reviewer reads the issue before judging the answer (P8.6). A long
+                 text scrolls inside its box. hx-disable: htmx ignores any hx-* attributes in here. th:text escapes
+                 them already; this is a second guard. -->
+            <section class="panel" hx-disable>
+                <h2>Issue text</h2>
+                <pre class="body" th:text="${issue.body()} ?: '(no text)'">Body text</pre>
+            </section>
 
-        <section class="card">
-            <h2>Maintainers</h2>
-            <dl>
-                <dt>Category</dt>
-                <dd><span class="category" th:text="${issue.actual()} ?: 'no label maps to a category'">DOCUMENTATION</span></dd>
-                <dt>Labels</dt>
-                <dd><span class="label" th:each="label : ${issue.labels()}" th:text="${label}">type: documentation</span></dd>
-            </dl>
-        </section>
-    </div>
+            <!-- Tabs made of radio inputs, with no JavaScript: CSS shows the panel whose input is checked. The inputs
+                 come before the labels and panels, which CSS finds with the ~ selector. They are in no form, so they
+                 send nothing. A failed draft without JavaScript (`replyError`) opens the reply tab, so the error shows. -->
+            <section class="tabs panel" aria-label="More about this issue">
+                <input type="radio" name="issue-tab" id="tab-similar" class="tab-input" th:checked="${replyPanel.error() == null}">
+                <input type="radio" name="issue-tab" id="tab-reply" class="tab-input" th:checked="${replyPanel.error() != null}">
+                <input type="radio" name="issue-tab" id="tab-history" class="tab-input">
+                <div class="tab-labels">
+                    <label for="tab-similar">Similar issues</label>
+                    <label for="tab-reply">Suggested reply</label>
+                    <label for="tab-history">Earlier classifications</label>
+                </div>
 
-    <section th:replace="~{issues/review :: panel}"></section>
+                <div id="panel-similar" class="tab-panel">
+                    <!-- htmx loads the similar-issues panel once the page is shown and swaps it in here (P5.3). -->
+                    <section id="similar" class="similar" hx-trigger="load" hx-swap="outerHTML"
+                             th:hx-get="@{/issues/{n}/similar(n=${issue.number()})}">
+                        <h2 class="visually-hidden">Similar earlier issues</h2>
+                        <p class="muted">Searching… <a th:href="@{/issues/{n}/similar(n=${issue.number()})}">Show them</a></p>
+                    </section>
+                </div>
 
-    <section th:replace="~{issues/reply :: panel}"></section>
+                <div id="panel-reply" class="tab-panel">
+                    <section th:replace="~{issues/reply :: panel}"></section>
+                </div>
 
-    <!-- htmx loads the similar-issues panel once the page is shown and swaps it in here (P5.3). -->
-    <section id="similar" class="card similar" hx-trigger="load" hx-swap="outerHTML"
-             th:hx-get="@{/issues/{n}/similar(n=${issue.number()})}">
-        <h2>Similar earlier issues</h2>
-        <p class="muted">Searching… <a th:href="@{/issues/{n}/similar(n=${issue.number()})}">Show them</a></p>
-    </section>
-
-    <section th:if="${issue.results().size() > 1}">
-        <h2>Earlier classifications</h2>
-        <div class="table-scroll">
-        <table>
-            <thead>
-            <tr><th>Classified</th><th>Category</th><th class="number">Confidence</th><th>Status</th><th>Prompt</th></tr>
-            </thead>
-            <tbody>
-            <tr th:each="result, row : ${issue.results()}" th:unless="${row.first}">
-                <td class="when" th:text="${@formats.utc(result.classifiedAt())}">2026-12-01 09:00:00 UTC</td>
-                <td th:text="${result.category()} ?: 'no answer'">QUESTION</td>
-                <td class="number" th:text="${result.confidence() != null} ? ${#numbers.formatDecimal(result.confidence(), 1, 2, 'POINT')} : '–'">0.70</td>
-                <td th:text="${@formats.words(result.status())}">Needs review</td>
-                <td th:text="${result.promptVersion()}">v1</td>
-            </tr>
-            </tbody>
-        </table>
+                <div id="panel-history" class="tab-panel">
+                    <h2 class="visually-hidden">Earlier classifications</h2>
+                    <p th:if="${issue.results().size() == 1}" class="muted">No earlier classifications.</p>
+                    <div th:if="${issue.results().size() > 1}" class="table-scroll">
+                    <table>
+                        <thead>
+                        <tr><th>Classified</th><th>Model</th><th>Status</th><th>Prompt</th></tr>
+                        </thead>
+                        <tbody>
+                        <tr th:each="result, row : ${issue.results()}" th:unless="${row.first}">
+                            <td class="when" th:text="${@formats.utc(result.classifiedAt())}">2026-12-01 09:00 UTC</td>
+                            <td class="nowrap">
+                                <span th:if="${result.category() != null}" class="chip-model"><span aria-hidden="true">✦</span> <th:block th:text="${@formats.words(result.category())}">Question</th:block></span>
+                                <span th:unless="${result.category() != null}" class="chip-model none">No answer</span>
+                                <span th:if="${result.confidence() != null}" class="confidence"
+                                      th:text="${#numbers.formatDecimal(result.confidence(), 1, 2, 'POINT')}">0.70</span>
+                            </td>
+                            <td><span class="status" th:classappend="${#strings.toLowerCase(result.status())}"
+                                      th:text="${@formats.words(result.status())}">Needs review</span></td>
+                            <td th:text="${result.promptVersion()}">v1</td>
+                        </tr>
+                        </tbody>
+                    </table>
+                    </div>
+                </div>
+            </section>
         </div>
-    </section>
+
+        <!-- The decision: what the model says next to what the maintainers say, why, and the buttons. Everything the
+             model wrote (its category, rationale or error) goes through th:text, like the issue text. -->
+        <aside class="decision panel" aria-label="Decision">
+            <p th:if="${latest.category() != null and issue.actual() != null}" class="verdict"
+               th:classappend="${latest.category() == issue.actual()} ? 'agrees' : 'disagrees'"
+               th:text="${latest.category() == issue.actual()} ? '✓ They agree' : '≠ The model and the maintainers differ'">
+                ≠ The model and the maintainers differ
+            </p>
+
+            <div class="pair">
+                <div>
+                    <div class="key">Model suggests</div>
+                    <span th:if="${latest.category() != null}" class="chip-model"><span aria-hidden="true">✦</span> <th:block th:text="${@formats.words(latest.category())}">Bug</th:block></span>
+                    <span th:unless="${latest.category() != null}" class="chip-model none">No answer</span>
+                    <th:block th:if="${latest.confidence() != null}">
+                        <!-- The bar's width is the confidence in percent; the words under it say the same for a screen
+                             reader, so the bar is hidden from one. -->
+                        <span class="meter" aria-hidden="true"><span th:style="'width: ' + ${#numbers.formatInteger(latest.confidence() * 100, 1, 'NONE')} + '%'"></span></span>
+                        <p class="small"
+                           th:text="'Confidence ' + ${#numbers.formatDecimal(latest.confidence(), 1, 2, 'POINT')} + ' · regression: ' + (${latest.regression() != null} ? (${latest.regression()} ? 'yes' : 'no') : '–')">
+                            Confidence 0.60 · regression: no
+                        </p>
+                    </th:block>
+                </div>
+                <div>
+                    <div class="key">Maintainers</div>
+                    <span th:if="${issue.actual() != null}" class="chip-human" th:text="${@formats.words(issue.actual())}">Documentation</span>
+                    <span th:unless="${issue.actual() != null}" class="muted">No label maps to a category</span>
+                    <p th:unless="${issue.labels().empty}" class="small">
+                        <span class="chip" th:each="label : ${issue.labels()}" th:text="${label}">type: documentation</span>
+                    </p>
+                </div>
+            </div>
+
+            <div class="why">
+                <div class="key" th:text="${latest.rationale() != null} ? 'Why the model thinks so' : 'Why there is no answer'">
+                    Why the model thinks so
+                </div>
+                <p th:text="${latest.rationale()} ?: ${latest.error()}">The docs describe the wrong default.</p>
+                <p class="small"
+                   th:text="${latest.model()} + ', prompt ' + ${latest.promptVersion()} + ', ' + ${@formats.attempts(latest.attempts())} + ', ' + ${@formats.utc(latest.classifiedAt())}">
+                    llama3.2, prompt v1, 1 attempt, 2026-12-01 10:05 UTC
+                </p>
+            </div>
+
+            <section th:replace="~{issues/review :: panel}"></section>
+        </aside>
+    </div>
 </main>
 </body>
 </html>

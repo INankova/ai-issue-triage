@@ -2,6 +2,7 @@ package io.github.inankova.triage.web;
 
 import io.github.inankova.triage.issues.Category;
 import io.github.inankova.triage.replies.ReplyReviews;
+import io.github.inankova.triage.review.ReviewDecision;
 import io.github.inankova.triage.review.Reviews;
 import io.github.inankova.triage.triage.TriageFilter;
 import io.github.inankova.triage.triage.TriageResults;
@@ -60,7 +61,12 @@ class IssuesController {
                         () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No classification of #" + number));
         model.addAttribute("issue", issue);
         // The review panel: the decision on the newest classification, or the forms while there is none.
-        model.addAttribute("decision", reviews.decisionFor(issue.latest().id()).orElse(null));
+        ReviewDecision decision = reviews.decisionFor(issue.latest().id()).orElse(null);
+        model.addAttribute("decision", decision);
+        if (decision != null) {
+            // Once decided, the panel links the next issue in the queue (P8.7), as it does right after the decision.
+            model.addAttribute("next", reviews.queue(REPO).next().orElse(null));
+        }
         model.addAttribute("categories", Category.values());
         // The reply panel (P7.3): the newest reply draft, or the offer to draft one.
         model.addAttribute("replyPanel", ReplyPanel.of(number, replies.newest(REPO, number), replyError));

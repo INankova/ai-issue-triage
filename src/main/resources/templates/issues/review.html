@@ -8,15 +8,22 @@
 -->
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <body>
-<section th:fragment="panel" id="review" class="card review" hx-target="this" hx-swap="outerHTML">
-    <h2>Review</h2>
+<section th:fragment="panel" id="review" class="review" hx-target="this" hx-swap="outerHTML">
+    <h2 class="key">Review</h2>
 
     <th:block th:if="${decision != null}">
         <p th:if="${decision.decision().name() == 'ACCEPT'}">Accepted the model's answer.</p>
         <p th:if="${decision.decision().name() == 'CORRECT'}">
-            Corrected to <span class="category" th:text="${decision.correctedCategory()}">DOCUMENTATION</span>.
+            <!-- A reviewer's category is a human's, so it is the neutral chip (P8.7). -->
+            Corrected to <span class="chip-human" th:text="${@formats.words(decision.correctedCategory())}">Documentation</span>.
         </p>
         <p class="when" th:text="'Decided ' + ${@formats.utc(decision.decidedAt())}">Decided 2026-12-03 09:30 UTC</p>
+        <!-- `next`: the least certain issue still in the queue (P8.7). The title is issue text, so th:text. -->
+        <a th:if="${next != null}" class="next" th:href="@{/issues/{n}(n=${next.number()})}">
+            <span th:text="'Next in queue → #' + ${next.number()}">Next in queue → #103</span>
+            <span th:text="${next.title()}">Port setting ignored</span>
+        </a>
+        <p th:if="${next == null}" class="muted">The review queue is empty.</p>
     </th:block>
 
     <p th:if="${decision == null and !canReview}" class="muted">
@@ -35,7 +42,8 @@
             <form th:if="${latest.category() != null}" method="post"
                   th:action="@{/issues/{n}/results/{id}/accept(n=${issue.number()},id=${latest.id()})}"
                   th:hx-post="@{/issues/{n}/results/{id}/accept(n=${issue.number()},id=${latest.id()})}">
-                <button type="submit" class="primary">Accept <span th:text="${latest.category()}">BUG</span></button>
+                <button type="submit" class="btn btn-primary"
+                        th:text="'Accept ' + ${@formats.words(latest.category())}">Accept Bug</button>
             </form>
             <form method="post"
                   th:action="@{/issues/{n}/results/{id}/correct(n=${issue.number()},id=${latest.id()})}"
@@ -43,7 +51,7 @@
                 <label>Correct to
                     <select name="category">
                         <option th:each="category : ${categories}" th:unless="${category == latest.category()}"
-                                th:value="${category}" th:text="${category}">DOCUMENTATION</option>
+                                th:value="${category}" th:text="${@formats.words(category)}">Documentation</option>
                     </select>
                 </label>
                 <button type="submit">Save correction</button>

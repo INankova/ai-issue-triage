@@ -13,6 +13,7 @@ import io.github.inankova.triage.replies.ReplyReviews;
 import io.github.inankova.triage.replies.StoredReply;
 import io.github.inankova.triage.review.Decision;
 import io.github.inankova.triage.review.ReviewDecision;
+import io.github.inankova.triage.review.ReviewQueue;
 import io.github.inankova.triage.review.Reviews;
 import io.github.inankova.triage.triage.TriageFilter;
 import io.github.inankova.triage.triage.TriageResults;
@@ -23,6 +24,7 @@ import io.github.inankova.triage.triage.TriagedIssueDetail.Result;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -66,6 +68,37 @@ class IssuesControllerTests {
         this.mvc = mvc;
     }
 
+    @BeforeEach
+    void nothingElseWaits() {
+        // A decided issue's page offers the next issue in the queue (P8.7); unless a test says otherwise, none.
+        given(reviews.queue(REPO)).willReturn(new ReviewQueue(List.of(), 1, 0));
+    }
+
+    @Test
+    void linksTheNextIssueOnceThisOneIsDecided() {
+        given(results.find(REPO, 102)).willReturn(Optional.of(detail("Wrong default in the docs", "Body text")));
+        given(reviews.decisionFor(7))
+                .willReturn(Optional.of(new ReviewDecision(1, 7, Decision.ACCEPT, null, CLASSIFIED)));
+        given(reviews.queue(REPO)).willReturn(new ReviewQueue(List.of(AGREES), 1, 0));
+
+        assertThat(mvc.get().uri("/issues/102").exchange())
+                .bodyText()
+                .contains("Next in queue →")
+                .contains("href=\"/issues/101\"")
+                .contains("Startup fails after upgrade");
+    }
+
+    @Test
+    void linksNoNextIssueBeforeADecision() {
+        given(results.find(REPO, 102)).willReturn(Optional.of(detail("Wrong default in the docs", "Body text")));
+        given(reviews.queue(REPO)).willReturn(new ReviewQueue(List.of(AGREES), 0, 0));
+
+        assertThat(mvc.get().uri("/issues/102").exchange())
+                .bodyText()
+                .doesNotContain("Next in queue")
+                .doesNotContain("The review queue is empty.");
+    }
+
     @Test
     void listsClassifiedIssuesWithPredictedAndActualCategory() {
         given(results.list(REPO, TriageFilter.ALL)).willReturn(List.of(DISAGREES, AGREES));
@@ -77,7 +110,11 @@ class IssuesControllerTests {
                 .bodyText()
                 .contains("Startup fails after upgrade")
                 .contains("Wrong default in the docs")
-                .contains("DOCUMENTATION")
+                // the model's category and the maintainers' look different, and read as words (P8.7)
+                .contains("<span class=\"chip-model\"><span aria-hidden=\"true\">✦</span> Bug</span>")
+                .contains("<span class=\"chip-human\">Documentation</span>")
+                .contains("<span class=\"confidence\">0.60</span>")
+                .doesNotContain(">DOCUMENTATION<")
                 .contains("2026-12-01 10:05 UTC")
                 .contains("href=\"/issues/102\"")
                 .contains("class=\"disagrees\"") // the disagreement is marked
@@ -89,7 +126,10 @@ class IssuesControllerTests {
                 .contains("href=\"/queue\"") // the header links to the review queue
                 .contains("href=\"/login\"") // and offers a visitor to sign in
                 .contains("href=\"https://github.com/INankova/ai-issue-triage\"") // and to the code (P8.6)
-                .contains("<a href=\"/issues\" aria-current=\"page\">Issues</a>"); // and says which page this is
+                .contains("<a href=\"/issues\" aria-current=\"page\">Issues</a>") // and says which page this is
+                // a failed htmx action shows its reason here, instead of failing silently (P8.7)
+                .contains("<div id=\"notice\" class=\"notice error\" role=\"alert\" hidden></div>")
+                .contains("src=\"/js/notice.js\"");
     }
 
     @Test
@@ -136,10 +176,21 @@ class IssuesControllerTests {
 
         assertThat(mvc.get().uri("/issues/102").exchange())
                 .bodyText()
-                .containsSubsequence("<h2>Issue text</h2>", "Body text", "<h2>Model</h2>", "<h2>Maintainers</h2>")
+                .containsSubsequence("<h2>Issue text</h2>", "Body text", "Model suggests", "Maintainers")
                 .contains(">Needs review<")
                 .contains("llama3.2, prompt v1, 1 attempt, 2026-12-01 10:05 UTC")
                 .doesNotContain("attempt(s)");
+    }
+
+    @Test
+    void showsTheConfidenceAsABarAndInWords() {
+        // The bar is for the eye; the number next to it is what a screen reader reads (P8.7).
+        given(results.find(REPO, 102)).willReturn(Optional.of(detail("Wrong default in the docs", "Body text")));
+
+        assertThat(mvc.get().uri("/issues/102").exchange())
+                .bodyText()
+                .contains("<span class=\"meter\" aria-hidden=\"true\"><span style=\"width: 60%\"></span></span>")
+                .contains("Confidence 0.60 · regression: no");
     }
 
     @Test
@@ -149,12 +200,45 @@ class IssuesControllerTests {
 
         assertThat(mvc.get().uri("/issues/102").exchange())
                 .bodyText()
-                .contains("Differs from the maintainers")
-                .doesNotContain("Matches the maintainers");
+                .contains("≠ The model and the maintainers differ")
+                .doesNotContain("✓ They agree");
         assertThat(mvc.get().uri("/issues/101").exchange())
                 .bodyText()
-                .contains("Matches the maintainers")
-                .doesNotContain("Differs from the maintainers");
+                .contains("✓ They agree")
+                .doesNotContain("≠ The model and the maintainers differ");
+    }
+
+    @Test
+    void opensTheSimilarIssuesTabFirst() {
+        given(results.find(REPO, 102)).willReturn(Optional.of(detail("Wrong default in the docs", "Body text")));
+
+        assertThat(mvc.get().uri("/issues/102").exchange())
+                .bodyText()
+                .contains("id=\"tab-similar\" class=\"tab-input\" checked=\"checked\"")
+                .doesNotContain("id=\"tab-reply\" class=\"tab-input\" checked");
+    }
+
+    @Test
+    void opensTheReplyTabWhenDraftingFailed() {
+        // Without JavaScript a failed draft comes back as a flash attribute after the redirect (P7.3); its tab opens,
+        // so the error isn't hidden behind another tab (P8.7).
+        given(results.find(REPO, 102)).willReturn(Optional.of(detail("Wrong default in the docs", "Body text")));
+
+        assertThat(mvc.get()
+                        .uri("/issues/102")
+                        .flashAttr("replyError", "The model call failed.")
+                        .exchange())
+                .bodyText()
+                .contains("id=\"tab-reply\" class=\"tab-input\" checked=\"checked\"")
+                .doesNotContain("id=\"tab-similar\" class=\"tab-input\" checked")
+                .contains("The model call failed.");
+    }
+
+    @Test
+    void saysThereAreNoEarlierClassifications() {
+        given(results.find(REPO, 102)).willReturn(Optional.of(detail("Wrong default in the docs", "Body text")));
+
+        assertThat(mvc.get().uri("/issues/102").exchange()).bodyText().contains("No earlier classifications.");
     }
 
     @Test
@@ -189,7 +273,8 @@ class IssuesControllerTests {
                 .contains("action=\"/issues/102/results/7/accept\"") // works without JavaScript too
                 .contains("hx-post=\"/issues/102/results/7/correct\"")
                 .contains("name=\"_csrf\"") // each form carries the CSRF token, and htmx sends it with the form
-                .contains("<option value=\"DOCUMENTATION\"")
+                .contains(">Accept Bug<") // categories read as words; the form still sends the enum's name (P8.7)
+                .contains("<option value=\"DOCUMENTATION\">Documentation</option>")
                 .doesNotContain("<option value=\"BUG\""); // the model's own answer is not a correction
     }
 
@@ -226,7 +311,13 @@ class IssuesControllerTests {
                 .bodyText()
                 .doesNotContain("/issues/102/results/8/accept")
                 .contains("hx-post=\"/issues/102/results/8/correct\"")
-                .contains("<option value=\"BUG\"");
+                .contains("<option value=\"BUG\"")
+                .contains("No answer")
+                .contains("Save correction")
+                .doesNotContain(">Accept ")
+                // no category from the model, so nothing to compare with the maintainers'
+                .doesNotContain("The model and the maintainers differ")
+                .doesNotContain("They agree");
     }
 
     @Test

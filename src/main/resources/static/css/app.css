@@ -1,63 +1,82 @@
-/* One small stylesheet, no build step (ADR-0006). Sized for a laptop screen, with a few rules at the end for a phone
-   (P8.6). */
+/* One stylesheet, no build step (ADR-0006, ADR-0016). The look is "calm and minimal" (P8.7): a light sidebar, a white
+   page, thin borders, the system font and one violet accent. Every colour, space, radius and font size comes from the
+   tokens below, so each changes in one place. The parts, top to bottom: tokens, base, layout, components, pages, and
+   the rules for a phone. */
+
+/* ---------- Tokens ---------- */
 :root {
     /* A light page on purpose: without this, a browser in dark mode paints its own dark background behind dark text. */
     color-scheme: light;
+
     --text: #1f2328;
     --muted: #59636e;
-    --border: #d1d9e0;
-    --surface: #f6f8fa;
-    --accent: #0969da;
-    --warn-bg: #fff8c5;
-    --bad-bg: #ffebe9;
-    --good-bg: #dafbe1;
+    --faint: #848b94;
+    --border: #e6e6ea;
+    --border-strong: #d4d4da;
+    --line: #f0f0f3; /* the lightest divider, between table rows */
+    --page: #ffffff;
+    --sidebar: #f7f7f8;
+    --hover: #f2f2f5;
+    --accent: #5b3fd1;
+
+    /* The model's answers are violet; a human's are neutral (spec: "the model's answer never looks like a human one"). */
+    --model: #5b3fd1;
+    --model-bg: #f1edff;
+    --model-bar: #7c5cff;
+
+    --danger: #b42318;
+    --danger-edge: #e5534b;
+    --danger-bg: #fff1f0;
+    --warn: #d4a72c;
+    --warn-bg: #fff8e1;
+    --good: #1a7f37;
+    --good-dot: #2da44e;
+    --good-bg: #e9f7ee;
+
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 24px;
+    --space-6: 32px;
+
+    --radius-s: 6px;  /* chips and buttons */
+    --radius-m: 10px; /* panels */
+
+    --text-xs: 12px;
+    --text-s: 13px;
+    --text-m: 15px;
+    --text-l: 18px;
+    --text-xl: 22px;
+
+    --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
 }
 
+/* ---------- Base ---------- */
 * { box-sizing: border-box; }
 
 body {
     margin: 0;
-    background: #fff;
+    background: var(--page);
     color: var(--text);
-    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    font: var(--text-m)/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
-
-header.site {
-    display: flex;
-    flex-wrap: wrap; /* lets the demo notice take a line of its own */
-    gap: 1rem;
-    align-items: baseline;
-    padding: 0.75rem 1.5rem;
-    border-bottom: 1px solid var(--border);
-    background: var(--surface);
+a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
 }
-header.site .brand { font-weight: 600; color: var(--text); }
-header.site .tagline { color: var(--muted); font-size: 0.9rem; }
 
-main { max-width: 72rem; margin: 0 auto; padding: 1rem 1.5rem 3rem; }
-h1 { font-size: 1.5rem; margin: 0.5rem 0; }
-h2 { font-size: 1.1rem; margin: 1.5rem 0 0.5rem; }
-.intro, .muted, .empty { color: var(--muted); }
+h1 { font-size: var(--text-xl); font-weight: 600; letter-spacing: -0.01em; margin: 0 0 var(--space-1); }
+h2 { font-size: var(--text-m); font-weight: 600; margin: 0 0 var(--space-2); }
+h3 { font-size: var(--text-s); font-weight: 600; margin: var(--space-4) 0 var(--space-1); }
+p { margin: 0 0 var(--space-3); }
+.intro { color: var(--muted); max-width: 60rem; margin-bottom: var(--space-5); }
+.muted { color: var(--muted); }
+[hidden] { display: none !important; }
 
-.filters { display: flex; gap: 0.5rem; margin: 1rem 0; }
-.filters a { padding: 0.25rem 0.75rem; border: 1px solid var(--border); border-radius: 999px; color: var(--text); }
-.filters a.current { background: var(--text); border-color: var(--text); color: #fff; }
-
-table { width: 100%; border-collapse: collapse; }
-th, td { padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
-th { color: var(--muted); font-weight: 600; font-size: 0.85rem; }
-td.number, th.number { text-align: right; white-space: nowrap; }
-td.when { color: var(--muted); font-size: 0.85rem; white-space: nowrap; }
-td.nowrap { white-space: nowrap; }
-tr.disagrees { background: var(--bad-bg); }
-/* A wide table scrolls sideways inside this wrapper, so the page itself never does (P8.6). position: relative keeps
-   the table's absolutely positioned .visually-hidden texts inside the wrapper; without it they would stretch the page. */
-.table-scroll { position: relative; overflow-x: auto; }
-/* The ≠ next to the maintainers' category: a disagreement isn't shown by colour alone (P8.6). */
-.differs { font-weight: 600; color: #a40e26; }
 /* Read by a screen reader, not shown. */
 .visually-hidden {
     position: absolute;
@@ -71,134 +90,382 @@ tr.disagrees { background: var(--bad-bg); }
     border: 0;
 }
 
-.category, .label, .status {
-    display: inline-block;
-    padding: 0 0.4rem;
-    border-radius: 4px;
-    font-size: 0.8rem;
-    font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
-    background: var(--surface);
-    border: 1px solid var(--border);
+/* ---------- Layout: the sidebar and the page ---------- */
+/* minmax(0, 1fr): the content column may shrink below its widest table, which then scrolls in its wrapper. */
+body { display: grid; grid-template-columns: 15rem minmax(0, 1fr); min-height: 100vh; }
+
+header.sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+    padding: var(--space-4) var(--space-3);
+    background: var(--sidebar);
+    border-right: 1px solid var(--border);
 }
-.label { margin: 0 0.25rem 0.25rem 0; }
-.status.needs_review, .status.invalid_output { background: var(--warn-bg); }
-.status.auto_accepted { background: var(--good-bg); }
-.status.pending { background: var(--warn-bg); }
-.status.dead { background: var(--bad-bg); }
+.brand-block { display: grid; gap: var(--space-1); padding: 0 var(--space-2); }
+.brand { font-weight: 600; color: var(--text); }
+.tagline { color: var(--faint); font-size: var(--text-xs); line-height: 1.4; }
+header.sidebar nav { display: flex; flex-direction: column; gap: 2px; }
+header.sidebar nav a {
+    padding: 6px var(--space-2);
+    border-radius: var(--radius-s);
+    color: var(--muted);
+    font-size: var(--text-s);
+}
+header.sidebar nav a:hover { background: var(--hover); color: var(--text); text-decoration: none; }
+header.sidebar nav a[aria-current="page"] { background: #e9e9ee; color: var(--text); font-weight: 600; }
+.sidebar-foot {
+    margin-top: auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: 0 var(--space-2);
+    font-size: var(--text-xs);
+    color: var(--muted);
+}
+.sidebar-foot a { color: var(--muted); }
+.sidebar-foot .account { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin: 0; }
 
-.columns { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
-.card { border: 1px solid var(--border); border-radius: 6px; padding: 0 1rem 0.5rem; }
-dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 1rem; }
-dt { color: var(--muted); }
-dd { margin: 0; }
+main { min-width: 0; max-width: 80rem; padding: var(--space-5) var(--space-6) var(--space-6); }
 
-/* The issue text opens the issue page, so a long one scrolls inside its box (P8.6). It stays in a monospace font:
-   it is raw Markdown, often with code and stack traces. */
-pre.body {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    max-height: 18rem;
-    overflow: auto;
-    padding: 0.75rem;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    font-size: 0.85rem;
+/* The top of every page: the demo's notice, and why an action failed (notice.js). */
+.demo-banner, .notice {
+    margin: 0 0 var(--space-4);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-s);
+    font-size: var(--text-s);
+}
+.demo-banner { background: var(--warn-bg); border: 1px solid #f3e3b5; }
+.notice.error { background: var(--danger-bg); border: 1px solid #fcd5d1; color: var(--danger); }
+
+/* ---------- Components ---------- */
+/* A box with a border. Its heading is a quiet strip, and its content keeps the same side padding. */
+.panel { border: 1px solid var(--border); border-radius: var(--radius-m); background: var(--page); min-width: 0; }
+.panel > h2 {
+    margin: 0;
+    padding: 10px 14px;
+    font-size: var(--text-s);
+    color: var(--muted);
+    border-bottom: 1px solid var(--line);
+}
+.panel-body { padding: var(--space-3) 14px; }
+/* A note or an empty state right inside a panel takes the panel's padding, and the panel is its border. */
+.panel > p { margin: 0; padding: var(--space-3) 14px; }
+.panel > .empty { border: 0; border-radius: 0; padding: var(--space-5) 14px; }
+.panel tbody tr:last-child td { border-bottom: 0; }
+.panel + .panel, .panel + section, section + section { margin-top: var(--space-5); }
+
+/* An empty list says so, and why. */
+.empty {
+    margin: 0;
+    padding: var(--space-5);
+    text-align: center;
+    color: var(--muted);
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-m);
 }
 
-/* The review panel (P4.2). */
-.review { margin-top: 1rem; }
-.review .actions { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: center; margin-bottom: 0.75rem; }
-.review form { display: flex; gap: 0.5rem; align-items: center; margin: 0; }
-button, select { font: inherit; color: var(--text); }
-button {
-    padding: 0.25rem 0.75rem;
+/* The model's category (violet, with a ✦) and a human's (neutral, with a border). */
+.chip-model, .chip-human, .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 1px var(--space-2);
+    border-radius: var(--radius-s);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    line-height: 1.6;
+    white-space: nowrap;
+}
+.chip-model { background: var(--model-bg); color: var(--model); }
+.chip-model.none { background: var(--hover); color: var(--muted); font-weight: 400; }
+.chip-human { background: var(--page); border: 1px solid var(--border-strong); color: var(--text); }
+.chip { background: var(--hover); color: var(--muted); font-weight: 400; } /* a maintainer's label, or a reply's tag */
+.chip.good { background: var(--good-bg); color: var(--good); }
+.confidence { margin-left: 6px; color: var(--faint); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+/* The ≠ next to the maintainers' category: a disagreement isn't shown by colour alone (P8.6). */
+.differs { margin-left: var(--space-1); color: var(--danger); font-weight: 700; }
+
+/* A status: a coloured dot and words, on one line. */
+.status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    font-size: var(--text-xs);
+    color: var(--muted);
+}
+.status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+.status.needs_review::before, .status.invalid_output::before, .status.pending::before, .status.draft::before {
+    background: var(--warn);
+}
+.status.auto_accepted::before, .status.done::before, .status.approved::before { background: var(--good-dot); }
+.status.running::before { background: var(--accent); }
+.status.dead::before, .status.rejected::before { background: var(--danger-edge); }
+
+/* Number tiles: the queue's counts and the dashboard's agreement. */
+.tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    gap: var(--space-3);
+    margin: 0 0 var(--space-5);
+}
+.tile {
+    padding: var(--space-3) 14px;
     border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--surface);
+    border-radius: var(--radius-m);
+    color: var(--muted);
+    font-size: var(--text-s);
+}
+.tile strong {
+    display: block;
+    color: var(--text);
+    font-size: var(--text-xl);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+.tile.waiting { background: var(--warn-bg); border-color: #f3e3b5; }
+
+/* Filters as one segmented control. */
+.segmented {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 3px;
+    margin: 0 0 var(--space-4);
+    background: var(--hover);
+    border-radius: 8px;
+}
+.segmented a { padding: var(--space-1) var(--space-3); border-radius: var(--radius-s); color: var(--muted); font-size: var(--text-s); }
+.segmented a:hover { color: var(--text); text-decoration: none; }
+.segmented a.current { background: var(--page); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
+
+/* Buttons and fields. */
+button, .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px var(--space-3);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-s);
+    background: var(--page);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--text-s);
+    font-weight: 500;
     cursor: pointer;
 }
-button:hover { border-color: var(--muted); }
-button.primary { background: #1f883d; border-color: #1f883d; color: #fff; }
-select { padding: 0.2rem 0.3rem; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+button:hover, .btn:hover { background: var(--hover); text-decoration: none; }
+.btn-primary { background: #111; border-color: #111; color: #fff; }
+.btn-primary:hover { background: #2b2b2b; }
+.btn-small { padding: 2px var(--space-2); font-size: var(--text-xs); }
+select, input {
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-s);
+    background: var(--page);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--text-s);
+}
 /* htmx adds this class to a form while its request runs. */
 form.htmx-request button { opacity: 0.6; cursor: progress; }
 
-/* Site navigation and the review queue's counts (P4.3). The current page is marked with aria-current (P8.6). */
-header.site nav { margin-left: auto; display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; }
-header.site nav a[aria-current="page"] { color: var(--text); font-weight: 600; }
-.counts { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 1rem 0; }
-.count { min-width: 8rem; padding: 0.4rem 0.9rem; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); }
-.count strong { display: block; font-size: 1.4rem; color: var(--text); }
-.count.waiting { background: var(--warn-bg); }
-
-/* Signing in (P4.5). */
-header.site .account { display: flex; gap: 0.5rem; align-items: baseline; margin: 0; font-size: 0.9rem; }
-main.narrow { max-width: 28rem; }
-form.login { display: grid; gap: 0.75rem; padding: 1rem; }
-form.login label { display: grid; gap: 0.25rem; color: var(--muted); }
-form.login input { font: inherit; padding: 0.35rem 0.5rem; border: 1px solid var(--border); border-radius: 6px; }
-.error { padding: 0.5rem 0.75rem; border-radius: 6px; background: var(--bad-bg); }
-.message { padding: 0.5rem 0.75rem; border-radius: 6px; background: var(--good-bg); }
-
-/* The jobs admin page (P6.2). Keys hold content hashes, so they may break anywhere; the minimum widths keep a narrow
-   window from squeezing a key or an error into one letter per line (the table scrolls sideways in its wrapper instead). */
-table.job-counts { width: auto; min-width: 24rem; }
-td.job-key { min-width: 10rem; }
-code.job-key { word-break: break-all; font-size: 0.85rem; }
-td.job-error { min-width: 14rem; font-family: ui-monospace, monospace; font-size: 0.85rem; overflow-wrap: anywhere; }
-td.job-action { white-space: nowrap; }
-
-/* The similar-issues panel (P5.3). */
-.similar { margin-top: 1rem; }
-.similar ol { margin: 0 0 0.75rem; padding-left: 1.25rem; }
-.similar li { margin: 0.3rem 0; }
-.similarity {
-    display: inline-block;
-    min-width: 2.6rem;
-    font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
-    font-size: 0.85rem;
-    color: var(--muted);
+/* Tables. A wide one scrolls sideways inside .table-scroll, so the page itself never does (P8.6); position: relative
+   keeps the table's absolutely positioned .visually-hidden texts inside the wrapper. */
+.table-scroll { position: relative; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: var(--text-s); }
+th {
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--border);
+    color: var(--faint);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    text-align: left;
+    white-space: nowrap;
 }
-.similar .when { font-size: 0.85rem; margin-left: 0.4rem; }
+td { padding: 10px var(--space-3); border-bottom: 1px solid var(--line); vertical-align: middle; }
+tbody tr:hover td { background: #fafafb; }
+/* A row where the model and the maintainers differ gets a red edge (and the ≠ in its cell). */
+tr.disagrees td:first-child { box-shadow: inset 3px 0 0 var(--danger-edge); }
+td.number, th.number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+td.number a { color: var(--muted); }
+td.when { color: var(--muted); font-size: var(--text-xs); white-space: nowrap; }
+td.nowrap { white-space: nowrap; }
+/* A title may be one long word, such as a class name; it breaks rather than widen the table. */
+td.title { min-width: 14rem; overflow-wrap: anywhere; }
+td.title a { color: var(--text); font-weight: 500; }
+td.title a:hover { color: var(--accent); }
+.panel .table-scroll th:first-child, .panel .table-scroll td:first-child { padding-left: 14px; }
 
-/* The reply panel (P7.3). */
-.reply { margin-top: 1rem; }
-.reply h3 { font-size: 0.95rem; margin: 1rem 0 0.25rem; }
-.reply .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin-bottom: 0.75rem; }
-.reply form { display: flex; gap: 0.5rem; align-items: center; margin: 0; }
-.reply .when { color: var(--muted); font-size: 0.85rem; }
-/* A reply is mostly prose, so it reads in the page's own font (P8.6). */
-pre.reply-body {
-    font-family: inherit;
+/* Messages inside a panel. */
+.error, .warning, .message { padding: var(--space-2) var(--space-3); border-radius: var(--radius-s); font-size: var(--text-s); }
+.error { background: var(--danger-bg); color: var(--danger); }
+.warning { background: var(--warn-bg); }
+.message { background: var(--good-bg); }
+
+/* ---------- Pages ---------- */
+/* The issue page (P8.7): the issue text on the left, the decision on the right; the tabs under the text. */
+.crumb { margin-bottom: var(--space-1); color: var(--faint); font-size: var(--text-xs); }
+.crumb a { color: var(--muted); }
+h1 .issue-number { color: var(--faint); font-weight: 400; }
+.meta { margin: 0 0 var(--space-4); color: var(--muted); font-size: var(--text-xs); }
+.issue-layout { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: var(--space-4); align-items: start; }
+.issue-main { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.issue-main .panel + .panel { margin-top: 0; }
+aside.decision { position: sticky; top: var(--space-4); }
+/* The issue text stays monospace: it is raw Markdown, often with code and stack traces. A long one scrolls in its box. */
+pre.body {
+    margin: 0;
+    padding: var(--space-3) 14px;
+    max-height: 28rem;
+    overflow: auto;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    padding: 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    font-size: 0.9rem;
+    font: var(--text-xs)/1.6 var(--mono);
+    color: #333;
 }
-.sources { margin: 0; padding-left: 1.25rem; }
-.sources li { margin: 0.2rem 0; }
-.cited { margin-left: 0.4rem; padding: 0 0.4rem; border-radius: 4px; font-size: 0.8rem; background: var(--good-bg); }
-.warning { padding: 0.5rem 0.75rem; border-radius: 6px; background: var(--warn-bg); }
-.status.draft { background: var(--warn-bg); }
-.status.approved { background: var(--good-bg); }
-.status.rejected { background: var(--bad-bg); }
+.decision .verdict { /* .decision: so it outranks .panel > p */
+    margin: 0;
+    padding: var(--space-2) 14px;
+    border-bottom: 1px solid var(--line);
+    border-radius: var(--radius-m) var(--radius-m) 0 0;
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+.verdict.disagrees { background: var(--danger-bg); color: var(--danger); }
+.verdict.agrees { background: var(--good-bg); color: var(--good); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; }
+.pair > div { min-width: 0; padding: var(--space-3) 14px; }
+.pair > div + div { border-left: 1px solid var(--line); }
+.key { margin-bottom: 6px; color: var(--faint); font-size: var(--text-xs); }
+.small { margin: 6px 0 0; color: var(--muted); font-size: var(--text-xs); }
+.small .chip { margin: 2px var(--space-1) 0 0; }
+/* The confidence as a bar; the inner span's width is the confidence, set in the template. */
+.meter { display: block; height: 5px; margin-top: 10px; overflow: hidden; background: var(--border); border-radius: 3px; }
+.meter > span { display: block; height: 100%; background: var(--model-bar); border-radius: 3px; }
+.why { padding: var(--space-3) 14px; border-top: 1px solid var(--line); font-size: var(--text-s); }
+.why p { margin: 0; }
+.why .small { margin-top: 6px; }
+.review h2.key { font-weight: 400; }
 
-/* The public demo's notice in the header (P8.4). It takes a line of its own below the brand and the navigation. */
-header.site .demo-notice { flex-basis: 100%; margin: 0; padding: 0.4rem 0.75rem; border-radius: 6px;
-    background: var(--warn-bg); font-size: 0.9rem; }
+/* The review panel inside the decision panel (P4.2), and the link to the next issue (P8.7). */
+.review { padding: var(--space-3) 14px; border-top: 1px solid var(--line); font-size: var(--text-s); }
+.review p { margin-bottom: var(--space-2); }
+.review .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.review form { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin: 0; }
+.review .when { color: var(--muted); font-size: var(--text-xs); }
+a.next {
+    display: block;
+    margin-top: var(--space-2);
+    padding: var(--space-2) 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-s);
+    color: var(--text);
+    overflow-wrap: anywhere;
+}
+a.next:hover { border-color: var(--accent); text-decoration: none; }
+a.next span:first-child { margin-right: 6px; color: var(--accent); font-weight: 600; }
 
-/* P8.6: whether the model agrees with the maintainers, on the issue page, and the dashboard's main result. */
-.match { display: inline-block; margin: 1rem 0 0; padding: 0.2rem 0.6rem; border-radius: 6px; font-weight: 600; }
-.match.agrees { background: var(--good-bg); }
-.match.disagrees { background: var(--bad-bg); }
-.headline { font-size: 1.05rem; }
+/* Tabs made of radio inputs: the checked input shows its panel, with no JavaScript. The inputs come first, so the
+   labels and panels after them can follow their :checked state with the ~ selector. */
+.tab-input { position: absolute; opacity: 0; pointer-events: none; }
+.tab-labels { display: flex; flex-wrap: wrap; gap: var(--space-4); padding: 0 14px; border-bottom: 1px solid var(--line); }
+.tab-labels label {
+    margin-bottom: -1px;
+    padding: 9px 0;
+    border-bottom: 2px solid transparent;
+    color: var(--muted);
+    font-size: var(--text-s);
+    cursor: pointer;
+}
+.tab-panel { display: none; padding: var(--space-3) 14px; }
+#tab-similar:checked ~ .tab-labels label[for="tab-similar"],
+#tab-reply:checked ~ .tab-labels label[for="tab-reply"],
+#tab-history:checked ~ .tab-labels label[for="tab-history"] { border-bottom-color: var(--text); color: var(--text); font-weight: 600; }
+#tab-similar:focus-visible ~ .tab-labels label[for="tab-similar"],
+#tab-reply:focus-visible ~ .tab-labels label[for="tab-reply"],
+#tab-history:focus-visible ~ .tab-labels label[for="tab-history"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+#tab-similar:checked ~ #panel-similar,
+#tab-reply:checked ~ #panel-reply,
+#tab-history:checked ~ #panel-history { display: block; }
+.tab-panel table th:first-child, .tab-panel table td:first-child { padding-left: 0; }
 
-/* A phone (P8.6): the two cards of the issue page stack, and the page keeps a smaller margin. */
+/* The similar-issues panel (P5.3). */
+.similar ol { margin: 0 0 var(--space-2); padding: 0; list-style: none; }
+.similar li { display: flex; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: var(--text-s); }
+.similar li:last-child { border-bottom: 0; }
+.similar li a { overflow-wrap: anywhere; }
+.similarity { min-width: 2.6rem; color: var(--faint); font: var(--text-xs)/1.9 var(--mono); }
+.similar .when { color: var(--faint); font-size: var(--text-xs); white-space: nowrap; }
+
+/* The reply panel (P7.3). A reply is mostly prose, so it reads in the page's own font. */
+.reply { font-size: var(--text-s); }
+.reply .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin: var(--space-3) 0; }
+.reply form { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin: 0; }
+.reply .when { color: var(--muted); font-size: var(--text-xs); }
+pre.reply-body {
+    margin: 0 0 var(--space-3);
+    padding: var(--space-3) 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-s);
+    background: #fcfcfd;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: var(--text-s)/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.sources { margin: 0 0 var(--space-3); padding-left: 1.25rem; }
+.sources li { margin: 2px 0; }
+
+/* The dashboard (P4.4): its main result in one sentence. */
+.lead { max-width: 52rem; margin-bottom: var(--space-5); font-size: var(--text-l); font-weight: 500; }
+
+/* The jobs page (P6.2). Keys hold content hashes, so they may break anywhere; the minimum widths keep a narrow window
+   from squeezing a key or an error into one letter per line (the table scrolls sideways in its wrapper instead). */
+table.job-counts { width: auto; min-width: 24rem; }
+td.job-key { min-width: 10rem; }
+code.job-key { word-break: break-all; font: var(--text-xs) var(--mono); }
+td.job-error { min-width: 14rem; overflow-wrap: anywhere; font: var(--text-xs) var(--mono); }
+td.job-action { white-space: nowrap; }
+
+/* Signing in (P4.5) and the error page (P8.7): one narrow panel in the middle. */
+main.narrow { width: 100%; max-width: 26rem; margin: 10vh auto 0; }
+form.login { display: grid; gap: var(--space-3); padding: var(--space-5); }
+form.login label { display: grid; gap: var(--space-1); color: var(--muted); font-size: var(--text-s); }
+form.login input { padding: 7px 10px; }
+.error-page { padding: var(--space-6) var(--space-5); text-align: center; }
+.error-code { margin-bottom: var(--space-1); color: var(--faint); font: 600 var(--text-xl) var(--mono); }
+
+/* ---------- A phone ---------- */
+/* The sidebar becomes a bar at the top whose links wrap, and the issue page stacks: text, decision, tabs. */
 @media (max-width: 48rem) {
-    header.site, main { padding-left: 1rem; padding-right: 1rem; }
-    header.site nav { margin-left: 0; }
-    .columns { grid-template-columns: 1fr; }
+    body { grid-template-columns: minmax(0, 1fr); }
+    header.sidebar {
+        position: static;
+        height: auto;
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-2) var(--space-4);
+        padding: var(--space-3) var(--space-4);
+        border-right: 0;
+        border-bottom: 1px solid var(--border);
+    }
+    .brand-block { padding: 0; }
+    .tagline { display: none; }
+    header.sidebar nav { flex-direction: row; flex-wrap: wrap; }
+    .sidebar-foot { margin-top: 0; flex-direction: row; flex-wrap: wrap; align-items: center; padding: 0; }
+    main { padding: var(--space-4); }
+    .issue-layout { grid-template-columns: minmax(0, 1fr); }
+    .issue-main { display: contents; } /* its children join the grid, so the decision panel can sit between them */
+    aside.decision { position: static; order: 2; }
+    .issue-main > .tabs { order: 3; }
+    /* A similar issue's date goes under its title, which would otherwise be squeezed into a narrow column. flex-basis
+       0 lets the title share the first line with the score; 100% puts the date on a line of its own. */
+    .similar li { flex-wrap: wrap; }
+    .similar li a { flex: 1 1 0; min-width: 0; }
+    .similar .when { flex-basis: 100%; padding-left: calc(2.6rem + 10px); }
 }

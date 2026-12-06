@@ -60,11 +60,13 @@ class ReviewController {
         return ResponseEntity.status(status).contentType(MediaType.TEXT_PLAIN).body(refusal.getMessage());
     }
 
-    private static String answer(int number, ReviewDecision decision, boolean htmx, Model model) {
+    private String answer(int number, ReviewDecision decision, boolean htmx, Model model) {
         if (!htmx) {
             return "redirect:/issues/" + number; // post/redirect/get: a reload doesn't post the form again
         }
         model.addAttribute("decision", decision);
+        // The panel links the next issue in the queue, so a reviewer goes on without the list (P8.7).
+        model.addAttribute("next", reviews.queue(IssuesController.REPO).next().orElse(null));
         return "issues/review :: panel";
     }
 }

@@ -8,32 +8,44 @@
     <link rel="stylesheet" th:href="@{/css/app.css}">
     <!-- htmx 2.0.11, served from static/js (ADR-0006); sha256-1v3HXyBOa976mbab8ebUrGm4o2T3eSn0XBNHa0AA9xc= -->
     <script th:src="@{/js/htmx.min.js}" defer></script>
+    <!-- Shows why an htmx action failed, in the notice below (P8.7). -->
+    <script th:src="@{/js/notice.js}" defer></script>
 </head>
 <body>
-<!-- A page names itself when it includes the header, for example header(current='issues'), so the navigation can
-     mark it with aria-current (P8.6). A page that passes nothing, such as the sign-in page, marks none. -->
-<header th:fragment="header" class="site">
-    <a class="brand" href="/issues">AI Issue Triage</a>
-    <span class="tagline">Spring Boot issues, classified by a local LLM and compared with the maintainers' labels</span>
+<!-- The sidebar (P8.7). A page names itself when it includes it, for example header(current='issues'), so the
+     navigation can mark it with aria-current (P8.6). A page that passes nothing, such as the sign-in page, marks none.
+     On a phone the sidebar becomes a bar at the top (app.css). -->
+<header th:fragment="header" class="sidebar">
+    <div class="brand-block">
+        <a class="brand" href="/issues">AI Issue Triage</a>
+        <span class="tagline">Spring Boot issues, classified by a local LLM and compared with the maintainers' labels</span>
+    </div>
     <nav aria-label="Pages">
         <a href="/issues" th:aria-current="${current == 'issues'} ? 'page'">Issues</a>
         <a href="/queue" th:aria-current="${current == 'queue'} ? 'page'">Review queue</a>
         <a href="/dashboard" th:aria-current="${current == 'dashboard'} ? 'page'">Dashboard</a>
         <!-- `canReview` comes from CurrentUserAdvice; the admin pages are for reviewers only. -->
         <a th:if="${canReview}" href="/admin/jobs" th:aria-current="${current == 'jobs'} ? 'page'">Jobs</a>
-        <a href="https://github.com/INankova/ai-issue-triage" rel="noopener">Source on GitHub</a>
     </nav>
-    <!-- `demo` comes from DemoNoticeAdvice: the public demo has no reviewer account, so it offers no sign-in. -->
-    <p th:if="${demo == true}" class="demo-notice">
+    <div class="sidebar-foot">
+        <a href="https://github.com/INankova/ai-issue-triage" rel="noopener">Source on GitHub</a>
+        <!-- `demo` comes from DemoNoticeAdvice: the public demo has no reviewer account, so it offers no sign-in.
+             `user` comes from CurrentUserAdvice. Signing out is a POST, so it is a form with the CSRF token. -->
+        <a th:if="${user == null and demo != true}" href="/login">Sign in</a>
+        <form th:if="${user != null}" class="account" method="post" th:action="@{/logout}">
+            <span th:text="'Signed in as ' + ${user}">Signed in as reviewer</span>
+            <button type="submit" class="btn btn-small">Sign out</button>
+        </form>
+    </div>
+</header>
+<!-- The top of every page's main (P8.7): the demo's notice, and the place where a failed action says why. notice.js
+     fills the notice and shows it. -->
+<th:block th:fragment="top">
+    <p th:if="${demo == true}" class="demo-banner">
         Read-only demo: the results were computed earlier by a local model, and nothing here calls a model or changes
         data. <a href="https://github.com/INankova/ai-issue-triage#getting-started">Run it yourself</a>
     </p>
-    <!-- `user` comes from CurrentUserAdvice. Signing out is a POST, so it is a form with the CSRF token. -->
-    <a th:if="${user == null and demo != true}" class="account" href="/login">Sign in</a>
-    <form th:if="${user != null}" class="account" method="post" th:action="@{/logout}">
-        <span class="muted" th:text="'Signed in as ' + ${user}">Signed in as reviewer</span>
-        <button type="submit">Sign out</button>
-    </form>
-</header>
+    <div id="notice" class="notice error" role="alert" hidden></div>
+</th:block>
 </body>
 </html>
