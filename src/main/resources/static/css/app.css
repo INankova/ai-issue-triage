@@ -26,6 +26,7 @@ a:hover { text-decoration: underline; }
 
 header.site {
     display: flex;
+    flex-wrap: wrap; /* lets the demo notice take a line of its own */
     gap: 1rem;
     align-items: baseline;
     padding: 0.75rem 1.5rem;
@@ -160,3 +161,7 @@ pre.reply-body {
 .status.draft { background: var(--warn-bg); }
 .status.approved { background: var(--good-bg); }
 .status.rejected { background: var(--bad-bg); }
+
+/* The public demo's notice in the header (P8.4). It takes a line of its own below the brand and the navigation. */
+header.site .demo-notice { flex-basis: 100%; margin: 0; padding: 0.4rem 0.75rem; border-radius: 6px;
+    background: var(--warn-bg); font-size: 0.9rem; }

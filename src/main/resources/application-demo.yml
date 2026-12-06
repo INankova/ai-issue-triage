@@ -1,0 +1,47 @@
+# The "demo" profile: the public, read-only demo (DESIGN §17, ROADMAP P8.4, ADR-0015). It serves results computed
+# earlier on a development machine, from a snapshot of its database, and calls no model, so the server needs neither
+# Ollama nor the ONNX embedding model. Use it alone: SPRING_PROFILES_ACTIVE=demo.
+spring:
+  ai:
+    model:
+      # No model at all. The llm gateway refuses every call, and nothing downloads or loads the ONNX model at startup.
+      chat: none
+      embedding: none
+  datasource:
+    hikari:
+      # A small free server answers one visitor at a time, so a few connections are plenty.
+      maximum-pool-size: 3
+      # Close idle connections after a minute instead of keeping them open, so nothing holds the free database awake
+      # between visits: Neon suspends it after 5 minutes of inactivity, and each active hour counts against its limit.
+      minimum-idle: 0
+      idle-timeout: 60000 # milliseconds: Hikari takes a number, not a duration such as 60s
+
+server:
+  # The host chooses the port and passes it in PORT (Render uses 10000); 8080 elsewhere.
+  port: ${PORT:8080}
+  tomcat:
+    threads:
+      # Each thread needs memory for its stack, and the free server has 512 MB in all.
+      max: 20
+
+triage:
+  demo:
+    # The header says it's a read-only demo and leaves out the sign-in link.
+    enabled: true
+    # At most this many requests a second, from all visitors together; more get 429 (RateLimitFilter).
+    requests-per-second: 20
+  jobs:
+    # No background workers: nothing is classified, embedded or drafted on the demo.
+    enabled: false
+  sync:
+    # Fixed, not ${TRIAGE_SYNC_ENABLED}: the demo never calls GitHub, even if the variable is set on the host.
+    enabled: false
+  github:
+    token: ""
+  webhook:
+    # Empty, so every GitHub delivery is refused.
+    secret: ""
+  security:
+    reviewer:
+      # Empty, so there is no reviewer account and nobody can sign in, even if TRIAGE_REVIEWER_PASSWORD is set.
+      password: ""

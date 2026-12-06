@@ -20,8 +20,13 @@
         <!-- `canReview` comes from CurrentUserAdvice; the admin pages are for reviewers only. -->
         <a th:if="${canReview}" href="/admin/jobs">Jobs</a>
     </nav>
+    <!-- `demo` comes from DemoNoticeAdvice: the public demo has no reviewer account, so it offers no sign-in. -->
+    <p th:if="${demo == true}" class="demo-notice">
+        Read-only demo: the results were computed earlier by a local model, and nothing here calls a model or changes
+        data. <a href="https://github.com/INankova/ai-issue-triage#getting-started">Run it yourself</a>
+    </p>
     <!-- `user` comes from CurrentUserAdvice. Signing out is a POST, so it is a form with the CSRF token. -->
-    <a th:if="${user == null}" class="account" href="/login">Sign in</a>
+    <a th:if="${user == null and demo != true}" class="account" href="/login">Sign in</a>
     <form th:if="${user != null}" class="account" method="post" th:action="@{/logout}">
         <span class="muted" th:text="'Signed in as ' + ${user}">Signed in as reviewer</span>
         <button type="submit">Sign out</button>

@@ -69,7 +69,11 @@
     </th:block>
 
     <p th:if="${!canReview and (reply == null or draft.status().name() == 'DRAFT')}" class="muted">
-        <a href="/login">Sign in</a> as a reviewer to draft, approve or reject a reply.
+        <!-- Nobody can sign in to the read-only demo (`demo`, from DemoNoticeAdvice, P8.4). -->
+        <th:block th:if="${demo == true}">Drafting and reviewing replies is off in this read-only demo.</th:block>
+        <th:block th:unless="${demo == true}">
+            <a href="/login">Sign in</a> as a reviewer to draft, approve or reject a reply.
+        </th:block>
     </p>
 
     <div th:if="${canReview}" class="actions">

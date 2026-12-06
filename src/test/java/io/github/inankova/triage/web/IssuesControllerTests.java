@@ -252,7 +252,7 @@ class IssuesControllerTests {
         assertThat(mvc.get().uri("/").exchange()).hasStatus(HttpStatus.FOUND).hasRedirectedUrl("/issues");
     }
 
-    private static TriagedIssueDetail detail(String title, String body) {
+    static TriagedIssueDetail detail(String title, String body) { // DemoIssuePageTests uses it too
         return new TriagedIssueDetail(
                 102,
                 title,

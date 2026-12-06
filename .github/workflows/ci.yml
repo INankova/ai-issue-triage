@@ -1,4 +1,5 @@
-# Builds and tests every pull request and every push to main (ROADMAP P0.15).
+# Builds and tests every pull request and every push to main (ROADMAP P0.15), and after a push to main publishes the
+# container image (P8.4).
 name: CI
 
 on:
@@ -6,7 +7,7 @@ on:
     branches: [main]
   pull_request:
 
-# The workflow only reads the code; it never writes to the repository.
+# The workflow only reads the code; it never writes to the repository. The image job alone may also publish packages.
 permissions:
   contents: read
 
@@ -28,3 +29,44 @@ jobs:
       # and run the Spotless format check. No real LLM or GitHub calls happen here.
       - name: Build and test
         run: ./mvnw --batch-mode --no-transfer-progress verify
+
+  # Publishes the container image to GitHub Container Registry, where the public demo's host pulls it from
+  # (ROADMAP P8.4, ADR-0015). Only for main, and only once the tests above have passed.
+  image:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # this job alone may publish packages, with the workflow's own GITHUB_TOKEN
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      # Writes the credentials to ~/.docker/config.json, where the Spring Boot plugin finds them.
+      - name: Sign in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The tests already ran in the build job. The demo runs the latest tag.
+      - name: Build and publish the image
+        run: >-
+          ./mvnw --batch-mode --no-transfer-progress -DskipTests spring-boot:build-image
+          -Dspring-boot.build-image.imageName=ghcr.io/inankova/ai-issue-triage:latest
+          -Dspring-boot.build-image.publish=true
+
+      # The same image under the commit's hash as well, so the demo can go back to an earlier one.
+      - name: Tag the image with the commit
+        run: |
+          docker tag ghcr.io/inankova/ai-issue-triage:latest ghcr.io/inankova/ai-issue-triage:${{ github.sha }}
+          docker push ghcr.io/inankova/ai-issue-triage:${{ github.sha }}

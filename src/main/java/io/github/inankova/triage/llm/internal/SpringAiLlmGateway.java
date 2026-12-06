@@ -41,7 +41,7 @@ import org.springframework.stereotype.Component;
 /**
  * The {@link LlmGateway} on top of Spring AI's {@link ChatModel} and {@link EmbeddingModel}, which Spring Boot
  * auto-configures for the active provider (Ollama chat and in-process ONNX embeddings on the {@code local} profile).
- * Before a call it checks the daily budget, and for a chat call asks the circuit breaker and the rate limiter
+ * The {@code demo} profile has neither model, so every call fails before it starts (P8.4). Before a call it checks the daily budget, and for a chat call asks the circuit breaker and the rate limiter
  * ({@link LlmResilience}); after it, it reads the token counts the provider reports, prices them, logs the call and
  * counts tokens and cost in metrics, then returns the answer or throws.
  */
@@ -53,7 +53,8 @@ class SpringAiLlmGateway implements LlmGateway {
     /** Long provider error messages are cut, so one failure can't fill the table. */
     private static final int MAX_ERROR_LENGTH = 1000;
 
-    private final ChatModel chatModel;
+    /** Empty when {@code spring.ai.model.chat} is {@code none}, as in the demo (P8.4): then {@link #chat} fails. */
+    private final Optional<ChatModel> chatModel;
 
     /** Empty when {@code spring.ai.model.embedding} is {@code none}, as in tests: then only {@link #embed} fails. */
     private final Optional<EmbeddingModel> embeddingModel;
@@ -71,7 +72,7 @@ class SpringAiLlmGateway implements LlmGateway {
     private final LlmResilience resilience;
 
     SpringAiLlmGateway(
-            ChatModel chatModel,
+            Optional<ChatModel> chatModel,
             Optional<EmbeddingModel> embeddingModel,
             LlmCallLog callLog,
             LlmProperties properties,
@@ -140,12 +141,14 @@ class SpringAiLlmGateway implements LlmGateway {
 
     @Override
     public LlmResponse chat(LlmRequest request) {
+        ChatModel model = chatModel.orElseThrow(() -> new IllegalStateException(
+                "No chat model is configured: set spring.ai.model.chat, for example to ollama"));
         checkDailyBudget();
         resilience.acquirePermission(); // a refused call is never sent, so there is nothing to log
         Instant start = clock.instant();
         ChatResponse response;
         try {
-            response = chatModel.call(prompt(request));
+            response = model.call(prompt(model, request));
         } catch (RuntimeException e) {
             long latencyMs = millisSince(start);
             resilience.onError(latencyMs, e);
@@ -153,7 +156,7 @@ class SpringAiLlmGateway implements LlmGateway {
             long callId = callLog.save(new LlmCall(
                     request.purpose(),
                     properties.provider(),
-                    requestedModel(request),
+                    requestedModel(model, request),
                     request.promptVersion(),
                     0,
                     0,
@@ -171,12 +174,12 @@ class SpringAiLlmGateway implements LlmGateway {
         Usage usage = metadata.getUsage();
         int inputTokens = orZero(usage.getPromptTokens());
         int outputTokens = orZero(usage.getCompletionTokens());
-        String model = isBlank(metadata.getModel()) ? requestedModel(request) : metadata.getModel();
+        String answeredBy = isBlank(metadata.getModel()) ? requestedModel(model, request) : metadata.getModel();
         BigDecimal cost = properties.cost(inputTokens, outputTokens);
         long callId = callLog.save(new LlmCall(
                 request.purpose(),
                 properties.provider(),
-                model,
+                answeredBy,
                 request.promptVersion(),
                 inputTokens,
                 outputTokens,
@@ -185,11 +188,16 @@ class SpringAiLlmGateway implements LlmGateway {
                 Status.OK,
                 null,
                 start));
-        recordMetrics(request.purpose(), model, inputTokens, outputTokens, cost);
+        recordMetrics(request.purpose(), answeredBy, inputTokens, outputTokens, cost);
         log.debug(
-                "LLM call #{}: {} tokens in, {} out, {} ms on {}", callId, inputTokens, outputTokens, latencyMs, model);
+                "LLM call #{}: {} tokens in, {} out, {} ms on {}",
+                callId,
+                inputTokens,
+                outputTokens,
+                latencyMs,
+                answeredBy);
         return new LlmResponse(
-                callId, text(response), model, inputTokens, outputTokens, cost, Duration.ofMillis(latencyMs));
+                callId, text(response), answeredBy, inputTokens, outputTokens, cost, Duration.ofMillis(latencyMs));
     }
 
     /**
@@ -227,13 +235,13 @@ class SpringAiLlmGateway implements LlmGateway {
                 .increment(cost.doubleValue());
     }
 
-    private Prompt prompt(LlmRequest request) {
+    private static Prompt prompt(ChatModel chatModel, LlmRequest request) {
         List<Message> messages = new ArrayList<>();
         if (!request.system().isEmpty()) {
             messages.add(new SystemMessage(request.system()));
         }
         messages.add(new UserMessage(request.user()));
-        ChatOptions options = options(request);
+        ChatOptions options = options(chatModel, request);
         return options == null ? new Prompt(messages) : new Prompt(messages, options);
     }
 
@@ -244,7 +252,7 @@ class SpringAiLlmGateway implements LlmGateway {
      * {@code format} field); a provider that can't enforce one gets none, and the prompt and the parser still ask for
      * and check the shape.
      */
-    private ChatOptions options(LlmRequest request) {
+    private static ChatOptions options(ChatModel chatModel, LlmRequest request) {
         String schema = request.outputSchema();
         String model = request.model();
         ChatOptions defaults = chatModel.getDefaultOptions();
@@ -268,12 +276,12 @@ class SpringAiLlmGateway implements LlmGateway {
     }
 
     /** The model the request asked for, for when the response doesn't name one (or there is no response). */
-    private String requestedModel(LlmRequest request) {
-        return request.model() != null ? request.model() : configuredModel();
+    private static String requestedModel(ChatModel chatModel, LlmRequest request) {
+        return request.model() != null ? request.model() : configuredModel(chatModel);
     }
 
     /** The model set in the configuration. */
-    private String configuredModel() {
+    private static String configuredModel(ChatModel chatModel) {
         ChatOptions options = chatModel.getDefaultOptions();
         return options == null || isBlank(options.getModel()) ? "unknown" : options.getModel();
     }

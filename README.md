@@ -275,6 +275,56 @@ Things to know:
 - **Only http://localhost:8080 reaches it,** and only `/actuator/health` is exposed. Without `TRIAGE_REVIEWER_PASSWORD` it is read-only.
 - **Each new container downloads the embedding model** (about 90 MB) on its first start, which adds about 20 seconds.
 
+### Deploying the demo
+
+The public demo runs the image that CI publishes, on Render's free tier, with a trimmed copy of the development database on Neon's free tier ([ADR-0015](docs/adr/0015-demo-on-render-and-neon-free-tiers.md)). The `demo` profile calls no model and changes nothing. It has no models, no job workers and no sync, and nobody can sign in. The webhook secret, the GitHub token and the reviewer password are ignored even if they are set.
+
+1. **Make the snapshot.** Stop the app first: Postgres copies a database only while nobody is connected to it. Copy the development database, trim the copy with [scripts/demo-snapshot.sql](scripts/demo-snapshot.sql), and dump it. The script keeps the full text only of issues with a result, and drops every login, comment and knowledge source.
+
+   ```powershell
+   docker compose exec -T postgres psql -U triage -d postgres -c "CREATE DATABASE triage_demo TEMPLATE triage"
+   ```
+
+   ```powershell
+   docker compose cp scripts/demo-snapshot.sql postgres:/tmp/demo-snapshot.sql
+   ```
+
+   ```powershell
+   docker compose exec -T postgres psql --single-transaction -v ON_ERROR_STOP=1 -U triage -d triage_demo -f /tmp/demo-snapshot.sql
+   ```
+
+   ```powershell
+   docker compose exec -T postgres pg_dump -U triage -d triage_demo --format=custom --no-owner --no-privileges -f /tmp/triage-demo.dump
+   ```
+
+2. **Create the database** in a free Neon project, with Postgres 18 like the development database. Copy its connection string for a direct connection, not the pooled one (whose host name contains `-pooler`).
+3. **Restore the snapshot into it.** `Read-Host` keeps the connection string, password included, out of the PowerShell history, and `-e DEMO_DATABASE_URL` hands it to the container without putting it on a command line. The schema arrives with Flyway's history, so the app runs no migration on its first start. For a later snapshot, add `--clean --if-exists` after `pg_restore` to replace what is there.
+
+   ```powershell
+   $env:DEMO_DATABASE_URL = Read-Host "Neon connection string"
+   ```
+
+   ```powershell
+   docker compose exec -T -e DEMO_DATABASE_URL postgres sh -c 'pg_restore --no-owner --no-privileges --dbname=$DEMO_DATABASE_URL /tmp/triage-demo.dump'
+   ```
+
+   Then clean up: `Remove-Item Env:DEMO_DATABASE_URL`, `docker compose exec -T postgres rm /tmp/triage-demo.dump /tmp/demo-snapshot.sql`, and `docker compose exec -T postgres psql -U triage -d postgres -c "DROP DATABASE triage_demo"`.
+4. **Run the image on Render.** CI publishes `ghcr.io/inankova/ai-issue-triage:latest` after every push to `main` whose tests pass. Render can pull it once the package is public (on GitHub: the package's settings, "Change visibility"). Create a web service from that existing image, on the free instance type, with the health check path `/actuator/health` and these environment variables:
+
+   | Variable | Value |
+   |---|---|
+   | `SPRING_PROFILES_ACTIVE` | `demo` |
+   | `SPRING_DATASOURCE_URL` | `jdbc:postgresql://<host>/<database>?sslmode=require`, with the host and database from the Neon connection string |
+   | `SPRING_DATASOURCE_USERNAME` and `SPRING_DATASOURCE_PASSWORD` | From the same connection string |
+   | `BPL_JVM_THREAD_COUNT` | `40`, so that the JVM fits in 512 MB |
+   | `JAVA_TOOL_OPTIONS` | `-XX:ReservedCodeCacheSize=64M -XX:TieredStopAtLevel=1`: a smaller code cache, and only the quick compiler, which starts faster on a tenth of a CPU |
+
+Things to know:
+
+- **The first visit after 15 quiet minutes is slow.** Render takes about a minute to wake the service, the app about 40 seconds to start, and the first page about 5 seconds. Later pages answer in under a second.
+- **Render doesn't pull a newer `latest` by itself.** Redeploy the service after CI has published a new image.
+- **Neon's free plan has 100 compute hours a month.** The demo closes idle database connections after a minute, so the database can sleep between visits. If the hours run out, the demo stops until the next month, and the data stays.
+
 ## Documentation
 
 | Document | Contents |
