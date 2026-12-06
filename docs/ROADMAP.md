@@ -920,7 +920,7 @@ Design: [DESIGN §10](DESIGN.md#10-suggested-replies-rag)
       - an error from `pg_restore` quotes the whole connection string, password included;
       - `Read-Host` shows what is typed, so the README now asks with `-AsSecureString`;
       - a copied connection string can lose its `postgresql://`, so the README checks for it.
-- [ ] **P8.5 Eval in GitHub Actions:** an `eval.yml` workflow (manual trigger) that runs a small local model with Ollama on a ~20-issue subset (free on public repositories) and puts a summary in the job output. Switch it to the hosted model once S9 is done.
+- [x] **P8.5 Eval in GitHub Actions:** an `eval.yml` workflow (manual trigger) that runs a small local model with Ollama on a ~20-issue subset (free on public repositories) and puts a summary in the job output. Switch it to the hosted model once S9 is done.
   *Done when:* a run completes and shows its summary.
   - **Built:**
     - `.github/workflows/eval.yml` runs by hand, with a prompt version, and on pull requests that change it;
@@ -930,7 +930,11 @@ Design: [DESIGN §10](DESIGN.md#10-suggested-replies-rag)
     - the summary goes to the run's page.
   - **No pass/fail threshold:** on 20 issues one issue is 5 points of accuracy, so a 3-point gate would fail by chance (EVALUATION §7).
   - **Checked on the laptop the way the workflow runs:** empty database, 20 issues fetched, macro-F1 0.595 and accuracy 65% in 2.8 min. That is the baseline in the experiment log.
-  - **Left:** the first run in GitHub Actions.
+  - **The first run in GitHub Actions** ([run #1](https://github.com/INankova/ai-issue-triage/actions/runs/47670454439), on the pull request that added the workflow):
+    - the same answers as on the laptop: macro-F1 0.595, accuracy 65%, the same confusion matrix; only one right answer's confidence fell below 0.9;
+    - p50 7.0 s per call;
+    - 4 min 8 s in all: 57 s to start Ollama and download the model, 2 min 55 s for the eval.
+  - **What it found:** the model cache wasn't saved. Ollama writes a metadata file after the pull, as root, so the `chown` that followed the pull missed it and the cache step couldn't read it. The `chown` now runs in a last step, after Ollama has stopped.
 - [ ] **P8.6 Final README:** GIF or 2-minute video, architecture diagram, results tables, decisions, limitations, and "How I used AI tools".
   *Done when:* someone who hasn't seen the project understands it in 2 minutes.
 - [ ] **P8.7 API docs and developer ergonomics:** springdoc OpenAPI UI and `http/` request files for the IntelliJ HTTP client.

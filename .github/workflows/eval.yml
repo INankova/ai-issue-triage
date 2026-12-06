@@ -61,8 +61,6 @@ jobs:
             --volume "$HOME/.ollama/models:/root/.ollama/models" "ollama/ollama:$OLLAMA_VERSION"
           until curl --silent --fail http://127.0.0.1:11434/api/version; do sleep 1; done
           docker exec ollama ollama pull "$MODEL"
-          # The container writes as root; the cache step saves the folder as the runner's own user.
-          sudo chown -R "$(id -u):$(id -g)" "$HOME/.ollama/models"
 
       # The Docker Compose support starts the database from compose.yaml, as on a development machine. The database
       # starts empty, so --eval.fetch-missing reads the 20 issues from GitHub first, with the workflow's own token.
@@ -80,3 +78,11 @@ jobs:
       # summary.md holds numbers only (metrics, confusion matrix, model calls), never issue text.
       - name: Show the summary
         run: cat eval-output/*/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      # The container writes as root, and not only during the pull: Ollama adds a metadata file later. The cache step
+      # saves the folder after the last step, as the runner's own user, and saves nothing if it can't read every file.
+      # So this step comes last: it stops Ollama and hands the folder over.
+      - name: Stop Ollama and hand the model files to the runner
+        run: |
+          docker stop ollama
+          sudo chown -R "$(id -u):$(id -g)" "$HOME/.ollama/models"
