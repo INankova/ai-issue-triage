@@ -3,11 +3,12 @@ package io.github.inankova.triage.llm.internal;
 import io.github.inankova.triage.llm.DailyUsage;
 import io.github.inankova.triage.llm.LlmUsage;
 import io.github.inankova.triage.llm.LlmUsageSummary;
-import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
@@ -20,17 +21,22 @@ class LlmUsageReader implements LlmUsage {
 
     private final JdbcClient jdbc;
 
-    private final Clock clock;
-
-    LlmUsageReader(JdbcClient jdbc, Clock clock) {
+    LlmUsageReader(JdbcClient jdbc) {
         this.jdbc = jdbc;
-        this.clock = clock;
     }
 
     @Override
     public List<DailyUsage> perDay(int days) {
-        LocalDate today = LocalDate.now(clock.withZone(ZoneOffset.UTC));
-        Instant from = today.minusDays(days - 1L).atStartOfDay(ZoneOffset.UTC).toInstant();
+        // The days count back from the newest call, not from today: the demo's data stops on the day its snapshot was
+        // taken (P8.6). With no calls there is nothing to list.
+        Optional<OffsetDateTime> newest = jdbc.sql("SELECT created_at FROM llm_call ORDER BY created_at DESC LIMIT 1")
+                .query(OffsetDateTime.class)
+                .optional();
+        if (newest.isEmpty()) {
+            return List.of();
+        }
+        LocalDate lastDay = newest.get().atZoneSameInstant(ZoneOffset.UTC).toLocalDate();
+        Instant from = lastDay.minusDays(days - 1L).atStartOfDay(ZoneOffset.UTC).toInstant();
         // "AT TIME ZONE 'UTC'" turns the timestamp into UTC wall-clock time, so a call belongs to its UTC day whatever
         // the database's own time zone is.
         return jdbc.sql("""

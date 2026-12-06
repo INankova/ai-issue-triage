@@ -10,15 +10,18 @@
     <script th:src="@{/js/htmx.min.js}" defer></script>
 </head>
 <body>
+<!-- A page names itself when it includes the header, for example header(current='issues'), so the navigation can
+     mark it with aria-current (P8.6). A page that passes nothing, such as the sign-in page, marks none. -->
 <header th:fragment="header" class="site">
     <a class="brand" href="/issues">AI Issue Triage</a>
     <span class="tagline">Spring Boot issues, classified by a local LLM and compared with the maintainers' labels</span>
     <nav aria-label="Pages">
-        <a href="/issues">Issues</a>
-        <a href="/queue">Review queue</a>
-        <a href="/dashboard">Dashboard</a>
+        <a href="/issues" th:aria-current="${current == 'issues'} ? 'page'">Issues</a>
+        <a href="/queue" th:aria-current="${current == 'queue'} ? 'page'">Review queue</a>
+        <a href="/dashboard" th:aria-current="${current == 'dashboard'} ? 'page'">Dashboard</a>
         <!-- `canReview` comes from CurrentUserAdvice; the admin pages are for reviewers only. -->
-        <a th:if="${canReview}" href="/admin/jobs">Jobs</a>
+        <a th:if="${canReview}" href="/admin/jobs" th:aria-current="${current == 'jobs'} ? 'page'">Jobs</a>
+        <a href="https://github.com/INankova/ai-issue-triage" rel="noopener">Source on GitHub</a>
     </nav>
     <!-- `demo` comes from DemoNoticeAdvice: the public demo has no reviewer account, so it offers no sign-in. -->
     <p th:if="${demo == true}" class="demo-notice">

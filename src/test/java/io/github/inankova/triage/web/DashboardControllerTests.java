@@ -81,6 +81,9 @@ class DashboardControllerTests {
         assertThat(page).hasStatusOk().hasViewName("dashboard");
         assertThat(page)
                 .bodyText()
+                // the main result in one sentence, from the first dataset's best and worst run (P8.6)
+                .contains("On the 300 issues of classification-v1-test, macro-F1 runs from 0.302 (B1-keywords)"
+                        + " to 0.502 (LLM-v1).")
                 // the eval runs, best first as EvalRuns gives them
                 .containsSubsequence("LLM-v1", "B1-keywords")
                 .contains("llama3.2")
@@ -90,7 +93,8 @@ class DashboardControllerTests {
                 // the agreement from reviews
                 .contains("75%")
                 .contains("3 of 4")
-                // model calls and cost per day
+                // model calls and cost per day, counted back from the newest call (P8.6)
+                .contains("the 14 days up to the newest one")
                 .contains("2026-12-01")
                 .contains("167,193")
                 .contains("$0.00")
@@ -106,7 +110,33 @@ class DashboardControllerTests {
         assertThat(mvc.get().uri("/dashboard").exchange())
                 .bodyText()
                 .contains("No eval runs stored yet.")
+                .doesNotContain("macro-F1 runs from") // no sentence without runs
                 .contains("No reviews yet.")
-                .contains("No model calls in the last 14 days.");
+                .contains("No model calls logged yet.");
+    }
+
+    @Test
+    void writesNoSentenceForADatasetWithOneRun() {
+        // "From 0.502 to 0.502" would say nothing.
+        given(evalRuns.latest())
+                .willReturn(List.of(new EvalRun(
+                        "classification-v1-dev-20",
+                        "LLM-v1-schema",
+                        "llama3.2",
+                        20,
+                        0.595,
+                        0.65,
+                        0.05,
+                        0,
+                        0,
+                        null,
+                        STARTED)));
+        given(reviews.agreement()).willReturn(new ReviewAgreement(0, 0));
+        given(llmUsage.perDay(14)).willReturn(List.of());
+
+        assertThat(mvc.get().uri("/dashboard").exchange())
+                .bodyText()
+                .contains("0.595")
+                .doesNotContain("macro-F1 runs from");
     }
 }

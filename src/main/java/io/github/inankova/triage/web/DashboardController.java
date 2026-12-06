@@ -1,8 +1,10 @@
 package io.github.inankova.triage.web;
 
+import io.github.inankova.triage.evaluation.EvalRun;
 import io.github.inankova.triage.evaluation.EvalRuns;
 import io.github.inankova.triage.llm.LlmUsage;
 import io.github.inankova.triage.review.Reviews;
+import java.util.List;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,10 +33,30 @@ class DashboardController {
 
     @GetMapping("/dashboard")
     String dashboard(Model model) {
-        model.addAttribute("runs", evalRuns.latest());
+        List<EvalRun> runs = evalRuns.latest();
+        model.addAttribute("runs", runs);
+        // The sentence above the table compares the best and the worst run on the first dataset (P8.6). With one run
+        // there is nothing to compare, so there is no sentence.
+        List<EvalRun> firstDataset = firstDataset(runs);
+        if (firstDataset.size() > 1) {
+            model.addAttribute("best", firstDataset.getFirst());
+            model.addAttribute("worst", firstDataset.getLast());
+        }
         model.addAttribute("agreement", reviews.agreement());
         model.addAttribute("days", llmUsage.perDay(DAYS));
         model.addAttribute("period", DAYS);
         return "dashboard";
+    }
+
+    /**
+     * The runs on the first dataset. EvalRuns lists the test split first and, within a dataset, the best run first, so
+     * the first of them is the best and the last the worst.
+     */
+    private static List<EvalRun> firstDataset(List<EvalRun> runs) {
+        if (runs.isEmpty()) {
+            return List.of();
+        }
+        String dataset = runs.getFirst().dataset();
+        return runs.stream().filter(run -> run.dataset().equals(dataset)).toList();
     }
 }

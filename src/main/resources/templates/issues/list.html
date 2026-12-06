@@ -2,12 +2,12 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{fragments/page :: head('Issues')}"></head>
 <body>
-<header th:replace="~{fragments/page :: header}"></header>
+<header th:replace="~{fragments/page :: header(current='issues')}"></header>
 <main>
     <h1>Issues</h1>
     <p class="intro">
         Each row is the newest classification of an issue, next to the category its maintainers' labels give it.
-        Rows where the two differ are marked.
+        Rows where the two differ are marked with ≠.
     </p>
 
     <nav class="filters" aria-label="Filter">

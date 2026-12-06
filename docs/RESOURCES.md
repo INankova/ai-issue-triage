@@ -92,7 +92,7 @@ Curated official documentation for every part of the project. All links were che
 | Resource | Use it for |
 |---|---|
 | [Thymeleaf](https://www.thymeleaf.org/documentation.html) · [htmx](https://htmx.org/docs/) | Server-rendered UI with partial updates |
-| [springdoc-openapi](https://springdoc.org/) | OpenAPI UI (P8.7) |
+| [springdoc-openapi](https://springdoc.org/) | OpenAPI UI (P8.8) |
 | [Mermaid](https://mermaid.js.org/intro/) | Diagrams that render on GitHub |
 | [ADR resources](https://adr.github.io/) | Architecture decision records |
 | [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) | Commit message format |

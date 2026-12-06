@@ -5,6 +5,7 @@ import static io.github.inankova.triage.issues.Category.DOCUMENTATION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 
+import io.github.inankova.triage.issues.Category;
 import io.github.inankova.triage.replies.ReplyDraft;
 import io.github.inankova.triage.replies.ReplyDraft.Status;
 import io.github.inankova.triage.replies.ReplyKind;
@@ -80,8 +81,15 @@ class IssuesControllerTests {
                 .contains("2026-12-01 10:05 UTC")
                 .contains("href=\"/issues/102\"")
                 .contains("class=\"disagrees\"") // the disagreement is marked
+                // not by colour alone: a sign everyone sees, and words for a screen reader (P8.6)
+                .contains("<span class=\"differs\" aria-hidden=\"true\">≠</span>")
+                .contains("<span class=\"visually-hidden\">differs from the model</span>")
+                .contains(">Needs review<") // a status reads as words, not as its constant (P8.6)
+                .doesNotContain(">NEEDS_REVIEW<")
                 .contains("href=\"/queue\"") // the header links to the review queue
-                .contains("href=\"/login\""); // and offers a visitor to sign in
+                .contains("href=\"/login\"") // and offers a visitor to sign in
+                .contains("href=\"https://github.com/INankova/ai-issue-triage\"") // and to the code (P8.6)
+                .contains("<a href=\"/issues\" aria-current=\"page\">Issues</a>"); // and says which page this is
     }
 
     @Test
@@ -119,6 +127,34 @@ class IssuesControllerTests {
                 // the similar-issues panel loads separately, with htmx, so the page doesn't wait for the search (P5.3)
                 .contains("hx-get=\"/issues/102/similar\"")
                 .contains("hx-trigger=\"load\"");
+    }
+
+    @Test
+    void showsTheIssueTextBeforeTheModelsAnswer() {
+        // A reviewer reads the issue first and then judges the answer (P8.6).
+        given(results.find(REPO, 102)).willReturn(Optional.of(detail("Wrong default in the docs", "Body text")));
+
+        assertThat(mvc.get().uri("/issues/102").exchange())
+                .bodyText()
+                .containsSubsequence("<h2>Issue text</h2>", "Body text", "<h2>Model</h2>", "<h2>Maintainers</h2>")
+                .contains(">Needs review<")
+                .contains("llama3.2, prompt v1, 1 attempt, 2026-12-01 10:05 UTC")
+                .doesNotContain("attempt(s)");
+    }
+
+    @Test
+    void saysWhetherTheModelAgreesWithTheMaintainers() {
+        given(results.find(REPO, 102)).willReturn(Optional.of(detail("Wrong default in the docs", "Body text")));
+        given(results.find(REPO, 101)).willReturn(Optional.of(detail(101, BUG)));
+
+        assertThat(mvc.get().uri("/issues/102").exchange())
+                .bodyText()
+                .contains("Differs from the maintainers")
+                .doesNotContain("Matches the maintainers");
+        assertThat(mvc.get().uri("/issues/101").exchange())
+                .bodyText()
+                .contains("Matches the maintainers")
+                .doesNotContain("Differs from the maintainers");
     }
 
     @Test
@@ -242,7 +278,8 @@ class IssuesControllerTests {
         assertThat(mvc.get().uri("/issues/102").exchange())
                 .bodyText()
                 .contains("Which Spring Boot version do you use?")
-                .contains("NEEDS_INFO")
+                .contains(">Needs info<")
+                .contains(">Draft<")
                 .contains("Sign in")
                 .doesNotContain("/issues/102/replies");
     }
@@ -253,13 +290,22 @@ class IssuesControllerTests {
     }
 
     static TriagedIssueDetail detail(String title, String body) { // DemoIssuePageTests uses it too
+        return detail(102, title, body, DOCUMENTATION);
+    }
+
+    /** An issue the model called a BUG, with the maintainers' category {@code actual}. */
+    private static TriagedIssueDetail detail(int number, Category actual) {
+        return detail(number, "Startup fails after upgrade", "Body text", actual);
+    }
+
+    private static TriagedIssueDetail detail(int number, String title, String body, Category actual) {
         return new TriagedIssueDetail(
-                102,
+                number,
                 title,
                 body,
-                "https://github.com/spring-projects/spring-boot/issues/102",
+                "https://github.com/spring-projects/spring-boot/issues/" + number,
                 List.of("type: documentation"),
-                DOCUMENTATION,
+                actual,
                 List.of(new Result(
                         7,
                         BUG,

@@ -8,6 +8,10 @@
 <body>
 <section th:fragment="panel" id="similar" class="card similar">
     <h2>Similar earlier issues</h2>
+    <p th:unless="${similar.empty}" class="muted">
+        The number before each title shows how close each one is, from 0 to 1: the cosine similarity of the two texts'
+        embeddings.
+    </p>
     <p th:if="${similar.empty}" class="empty">
         No similar earlier issues. The issue may have no embedding yet, or nothing came before it.
     </p>

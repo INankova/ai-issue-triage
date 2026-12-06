@@ -1,9 +1,11 @@
 <!DOCTYPE html>
 <!-- The table of issues that the issues page and the review queue share. Rows where the model and the maintainers
-     disagree are marked. -->
+     disagree are marked: by colour, and by a ≠ with words for a screen reader, since colour alone isn't enough (P8.6).
+     The wrapper lets the table scroll sideways on a narrow screen instead of the whole page. -->
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <body>
-<table th:fragment="table(issues)">
+<div class="table-scroll" th:fragment="table(issues)">
+<table>
     <thead>
     <tr>
         <th class="number">#</th>
@@ -20,16 +22,23 @@
         <td class="number"><a th:href="@{/issues/{n}(n=${issue.number()})}" th:text="${issue.number()}">101</a></td>
         <td><a th:href="@{/issues/{n}(n=${issue.number()})}" th:text="${issue.title()}">Startup fails</a></td>
         <td><span class="category" th:text="${issue.predicted()} ?: 'no answer'">BUG</span></td>
-        <td><span class="category" th:text="${issue.actual()} ?: '–'">BUG</span></td>
+        <td class="nowrap">
+            <span class="category" th:text="${issue.actual()} ?: '–'">BUG</span>
+            <th:block th:if="${issue.disagrees()}">
+                <span class="differs" aria-hidden="true">≠</span>
+                <span class="visually-hidden">differs from the model</span>
+            </th:block>
+        </td>
         <td class="number"
             th:text="${issue.confidence() != null} ? ${#numbers.formatDecimal(issue.confidence(), 1, 2, 'POINT')} : '–'">
             0.90
         </td>
         <td><span class="status" th:classappend="${#strings.toLowerCase(issue.status())}"
-                  th:text="${issue.status()}">NEEDS_REVIEW</span></td>
+                  th:text="${@formats.words(issue.status())}">Needs review</span></td>
         <td class="when" th:text="${@formats.utc(issue.classifiedAt())}">2026-12-01 10:05 UTC</td>
     </tr>
     </tbody>
 </table>
+</div>
 </body>
 </html>
