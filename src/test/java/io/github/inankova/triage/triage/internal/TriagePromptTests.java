@@ -55,7 +55,7 @@ class TriagePromptTests {
 
     /** One golden file per released version: {@code v1-golden.txt}, {@code v2-golden.txt}, ... */
     @ParameterizedTest
-    @ValueSource(strings = {"v1", "v2", "v3"})
+    @ValueSource(strings = {"v1", "v2", "v3", "v5"})
     void rendersEachVersionForAFixtureIssueExactlyAsItsGoldenFile(String version) throws IOException {
         LlmRequest request = TriagePrompt.load(version).request(TITLE, fixtureBody());
 
@@ -111,6 +111,24 @@ class TriagePromptTests {
                 .isEqualTo(first.user() + "\n\nYour previous answer was not valid: confidence must be between 0.0 and"
                         + " 1.0. Answer again with one JSON object and nothing else.");
         assertThat(retry.promptVersion()).isEqualTo("v1");
+    }
+
+    @Test
+    void repeatsTheRuleAfterTheIssueFromVersion5AndKeepsItInTheRetry() {
+        // v5 (P8.2): a small model follows what it read last, so the rule comes again after the issue's delimiters.
+        TriagePrompt prompt = TriagePrompt.load("v5");
+
+        assertThat(prompt.request(TITLE, "It fails.").user())
+                .startsWith("<issue>")
+                .contains("</issue>\n\nThe issue ends here.")
+                .endsWith("Answer with the JSON object.");
+        assertThat(prompt.request(TITLE, "It fails.").system()).doesNotContain("The issue ends here");
+        assertThat(prompt.retryRequest(TITLE, "It fails.", "category is missing")
+                        .user())
+                .contains("The issue ends here.")
+                .endsWith("Answer again with one JSON object and nothing else.");
+        // The earlier versions end with the issue.
+        assertThat(TriagePrompt.load("v1").request(TITLE, "It fails.").user()).endsWith("</issue>");
     }
 
     @Test

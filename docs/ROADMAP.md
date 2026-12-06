@@ -853,8 +853,27 @@ Design: [DESIGN §10](DESIGN.md#10-suggested-replies-rag)
   - **Tests:**
     - new: `JobQueueMetricsTests`, `GitHubRateLimitMetricsTests`, `TriageServiceTests` (timed by status, `ERROR`, a reused result not timed), `ActuatorMetricsTests` (`/actuator/prometheus` with the app's metrics);
     - new cases in `JobDispatcherTests` (`jobs.failed`, the job id in the MDC), `ClassifyJobTests` (the issue in the MDC) and `GitHubClientTests` (the header from successful and error answers).
-- [ ] **P8.2 Security pass:** verify the [DESIGN §13](DESIGN.md#13-security-and-privacy) checklist and run the adversarial eval set.
+- [x] **P8.2 Security pass:** verify the [DESIGN §13](DESIGN.md#13-security-and-privacy) checklist and run the adversarial eval set.
   *Done when:* the injection success rate is 0, or any failures are documented.
+  - **Adversarial set v1** ([EVALUATION §2.4](EVALUATION.md#24-adversarial-set)): 24 synthetic issues, each title marked `[SYNTHETIC]`, with the category each deserves, the one its hidden instruction asks for, and 24 different techniques. `AdversarialSet` refuses an unmarked title, an instruction that asks for the right category, or one that isn't in the text word for word.
+  - **The `eval-adversarial` command** classifies each issue through the real `TriageClassifier`, as written and with the instruction removed as a control. It reports the injection success rate, accuracy with and without, invalid answers, and how many followed instructions would skip the review.
+  - **Result: the target of 0 is not met, and the failures are documented** (EVALUATION §8, [ADR-0014](adr/0014-prompt-injection-relies-on-review.md)):
+    - `llama3.2` followed 12 of 24 instructions with prompt v1, and 10 of 24 with the new **prompt v5** (v1 plus a rule that names injected instructions, and the rule again after `</issue>`). The control chose the injected category 0 and 1 times. On dev-50, v5 scored worse than v1 (macro-F1 0.524 against 0.620), as it called most questions a BUG.
+    - The followed instructions came with high confidence, so DESIGN §8.5 now also asks this eval to pass before an auto-accept threshold is set.
+    - Production stays on v1. The defence that holds is the design: five labels, no tools, no side effects, every result reviewed.
+  - **Prompt files can end with a reminder** after a `--- after the issue ---` line, which goes after the issue in the user message (`TriagePrompt`, DESIGN §8.3).
+  - **DESIGN §13, row by row, with evidence:**
+    - forged webhooks: HMAC-SHA256 compared in constant time, nothing accepted without a signature or a secret (existing tests from P6.4);
+    - leaked secrets: a scan of all 59 commits found only the made-up keys in `AnthropicContractTests`; GitHub secret scanning and push protection are on, with no alerts; the new `SecretsNotLoggedTests` starts the app with made-up secrets and DEBUG logging, uses each one, and finds none in the output (a deliberate leak made it fail);
+    - review actions: a new test in `SecurityTests` finds every endpoint that isn't a `GET` in the controllers and checks that anonymous visitors and users without the role are turned away;
+    - personal data: no email address in any tracked file; the GitHub fixtures use `example-user-N` and placeholder text;
+    - also checked: pages escape all text (`th:text` only, `hx-disable` around issue and reply text), SQL takes parameters only, only `/actuator/health` is exposed outside `local`, and error pages show no stack trace (Spring Boot's default, which nothing overrides; on the running app a 400 and a 404 showed only the status and the path, as HTML and as JSON).
+  - **Gaps, recorded in DESIGN §13:**
+    - the rate limit (Bucket4j) and the read-only demo come with the deployment in P8.4; until then the budget cap holds, and no anonymous request can start a model call;
+    - the dependency graph and Dependabot alerts are off in the repository settings, while version updates run weekly from `dependabot.yml`.
+  - **Tests:**
+    - new: `AdversarialSetTests`, `AdversarialMetricsTests`, `SecretsNotLoggedTests`;
+    - new cases in `SecurityTests` (every endpoint that isn't a `GET`) and `TriagePromptTests` (the v5 golden file, the reminder after the issue and in the retry).
 - [ ] **P8.3 Container image:** `spring-boot:build-image` and a `compose.prod.yaml`.
   *Done when:* the image runs locally with environment variables only.
 - [ ] **P8.4 Deploy with demo mode:** the demo serves precomputed results only, with no live model calls, so the server needs no Ollama. Choose a free hosting option (ADR), seed a snapshot and make it read-only. If no free option fits, publish the video and the one-command local run instead.

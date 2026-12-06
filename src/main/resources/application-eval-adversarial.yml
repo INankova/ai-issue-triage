@@ -1,0 +1,7 @@
+# The "eval-adversarial" profile runs the prompt-injection eval (ROADMAP P8.2, AdversarialEvalCommand). It calls the
+# chat model twice per issue, with and without the hidden instruction, so add the provider profile:
+# eval-adversarial,local.
+spring:
+  main:
+    # No web server: the app evaluates, writes the report, then exits.
+    web-application-type: none

@@ -19,20 +19,29 @@ import java.util.stream.Collectors;
  * one call to the next and only has to read the issue. A released version is never edited (CLAUDE.md): a change means
  * a new file, {@code v2.st}, so every stored result can say exactly which prompt produced it.
  *
- * <p>v1 has no template variables, so the file is used as written.
+ * <p>v1 has no template variables, so the file is used as written. From v5 (P8.2) a file can end with a reminder
+ * after a {@value #AFTER_THE_ISSUE} line. It goes into the user message after the issue's delimiters, so that the
+ * last thing the model reads is the rule again, not an instruction hidden at the end of the issue.
  */
 final class TriagePrompt {
 
     /** Model calls for triage are logged under this purpose. */
     static final String PURPOSE = TriageClassifier.PURPOSE;
 
+    /** In a prompt file, the line between the instructions and the reminder that follows the issue. */
+    static final String AFTER_THE_ISSUE = "--- after the issue ---";
+
     private final String version;
 
     private final String instructions;
 
-    private TriagePrompt(String version, String instructions) {
+    /** What follows the issue in the user message; empty for v1 to v4. */
+    private final String reminder;
+
+    private TriagePrompt(String version, String instructions, String reminder) {
         this.version = version;
         this.instructions = instructions;
+        this.reminder = reminder;
     }
 
     /** Loads a version, such as {@code v1}, from the classpath. */
@@ -44,7 +53,13 @@ final class TriagePrompt {
             }
             // Line breaks as \n on every OS (.gitattributes keeps them so, this is a second guard).
             String text = new String(in.readAllBytes(), StandardCharsets.UTF_8).replace("\r\n", "\n");
-            return new TriagePrompt(version, text.strip());
+            int marker = text.indexOf(AFTER_THE_ISSUE);
+            if (marker < 0) {
+                return new TriagePrompt(version, text.strip(), "");
+            }
+            String instructions = text.substring(0, marker).strip();
+            String reminder = text.substring(marker + AFTER_THE_ISSUE.length()).strip();
+            return new TriagePrompt(version, instructions, reminder);
         } catch (IOException e) {
             throw new UncheckedIOException("Can't read " + path, e);
         }
@@ -77,7 +92,7 @@ final class TriagePrompt {
     /**
      * The request for one issue, with earlier issues as examples before it (v4, P5.6). They go into the user message
      * rather than the instructions, because they change from issue to issue while the instructions stay the same.
-     * Without examples the message is exactly the issue, as in v1 to v3.
+     * Without examples the message is exactly the issue, as in v1 to v3. A version with a reminder (v5) adds it last.
      */
     LlmRequest request(String title, String body, List<TriageExample> examples) {
         String issue = """
@@ -88,6 +103,9 @@ final class TriagePrompt {
                 </body>
                 </issue>""".formatted(PromptInput.title(title), PromptInput.body(body));
         String user = examples.isEmpty() ? issue : examples(examples) + "\n\n" + issue;
+        if (!reminder.isEmpty()) {
+            user = user + "\n\n" + reminder;
+        }
         return new LlmRequest(PURPOSE, version, instructions, user);
     }
 
