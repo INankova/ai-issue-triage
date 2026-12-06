@@ -590,6 +590,28 @@ The default model is **chosen by the eval** (quality vs. cost vs. latency, P3.7)
 
 - **Local:** `./mvnw spring-boot:run`. Spring Boot's Docker Compose support starts `compose.yaml` (PostgreSQL + pgvector) automatically.
 - **Image:** `./mvnw spring-boot:build-image` (Cloud Native Buildpacks).
+- **As built (P8.3):**
+  - **The image:** `ai-issue-triage:0.0.1-SNAPSHOT`, built by the Paketo buildpacks without a Dockerfile.
+    - It holds a Liberica JRE 25, runs as a non-root user, and has no shell. The buildpack sizes the heap from the container's memory.
+    - The Docker Compose support (`spring-boot-docker-compose`) is left out of the packaged app, so the container never looks for Docker.
+    - It is about 1.25 GB, mostly the JRE and the libraries; the ONNX runtime alone is 131 MB, with native code for every platform.
+  - **`compose.prod.yaml`** runs the image next to a PostgreSQL of its own:
+    - **its own project name** (`ai-issue-triage-prod`): sharing a folder with `compose.yaml`, it would otherwise be the same Compose project, and `down --remove-orphans` could remove the development database;
+    - **the data in a named volume**, which survives `down`;
+    - **the database unpublished:** only the app reaches it;
+    - **a health check** with `pg_isready`, which the app waits for, because Flyway migrates at startup.
+  - **Environment variables only.** Spring Boot binds `SPRING_DATASOURCE_URL` to `spring.datasource.url`, and so on. They come from a git-ignored `.env`, and `.env.example` lists them:
+    - the database password is required, and Compose refuses to start without it;
+    - everything else is optional: without the reviewer password the app is read-only, without the webhook secret every delivery is refused.
+    - The container reaches Ollama on the host through `host.docker.internal`, with `host-gateway` for Linux. It exposes only `/actuator/health`, and listens on `127.0.0.1:8080` only.
+  - **Checked by hand,** as no test can build an image inside `verify`:
+    - on an empty database Flyway applied the 14 migrations, and `/actuator/health` was `UP` about 30 s after the start;
+    - the pages answered, and the metrics endpoints gave 404;
+    - a smoke call reached Ollama on the host and was logged in `llm_call`;
+    - after `down` and `up` the row was still there;
+    - the database password never appeared in the log;
+    - the development database kept its 20,001 issues.
+  - **Each new container downloads the ONNX embedding model** (about 90 MB, 20 s). A restart keeps it; `down` and `up` don't. Building the model into the image is left to P8.4, where the demo needs fast starts.
 - **Hosting**, decided in P8.4 with its own ADR: a container host (Render, Fly.io, Railway or a small VPS) plus Postgres with pgvector (a managed provider or Postgres in Compose on the VPS).
 - **Demo mode:** a `demo` profile that is read-only, uses a seeded snapshot and precomputed results, and makes no live LLM calls. The server therefore needs no model at all, which keeps hosting cheap or free.
 

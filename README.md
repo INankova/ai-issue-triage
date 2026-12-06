@@ -250,6 +250,31 @@ Things to know before you do:
 - **Budget cap:** calls stop for the rest of the UTC day once they have cost $1.00 (`triage.llm.daily-budget-usd`). A full test run needs more, for example `--triage.llm.daily-budget-usd=5`.
 - **What is tested:** contract tests run the whole path against a WireMock stand-in for the Anthropic API, with a made-up key and no network. They cover the request format and structured output, reading the answer and its token counts, and rate-limit (429) and overload (529) errors. No real call has been made yet. The official Java SDK sends the key as `Authorization: Bearer`, while Anthropic's cURL examples use `x-api-key`; the first real call will confirm the SDK's form works.
 
+### Running in Docker (optional)
+
+The app also runs as a container image, next to a database of its own, configured with environment variables only. Ollama stays on your machine.
+
+1. Build the image with Cloud Native Buildpacks; no Dockerfile is needed. The first build downloads the buildpack builder, about 1 GB.
+
+   ```powershell
+   .\mvnw.cmd spring-boot:build-image
+   ```
+
+2. Copy `.env.example` to `.env` and set at least `TRIAGE_DB_PASSWORD` to a long random string. Git ignores `.env`.
+3. Start it, then open http://localhost:8080:
+
+   ```powershell
+   docker compose -f compose.prod.yaml up -d
+   ```
+
+Things to know:
+
+- **The database starts empty** and lives in the `ai-issue-triage-prod_triage-db` volume, apart from the development database. The commands run against it in a one-off container, with the profile as an environment variable and the arguments after the service name. For example, to import 100 issues (real GitHub calls): `docker compose -f compose.prod.yaml run --rm -e SPRING_PROFILES_ACTIVE=import app --limit=100`.
+- **The password is fixed when the volume is created.** Changing `TRIAGE_DB_PASSWORD` later locks the app out of its own database; delete the volume first (`down -v`), which deletes the data.
+- **Stop it with `docker compose -f compose.prod.yaml down`.** That keeps the data; `down -v` deletes it. The file has its own project name, so this never touches the development database.
+- **Only http://localhost:8080 reaches it,** and only `/actuator/health` is exposed. Without `TRIAGE_REVIEWER_PASSWORD` it is read-only.
+- **Each new container downloads the embedding model** (about 90 MB) on its first start, which adds about 20 seconds.
+
 ## Documentation
 
 | Document | Contents |

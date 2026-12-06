@@ -874,8 +874,28 @@ Design: [DESIGN §10](DESIGN.md#10-suggested-replies-rag)
   - **Tests:**
     - new: `AdversarialSetTests`, `AdversarialMetricsTests`, `SecretsNotLoggedTests`;
     - new cases in `SecurityTests` (every endpoint that isn't a `GET`) and `TriagePromptTests` (the v5 golden file, the reminder after the issue and in the retry).
-- [ ] **P8.3 Container image:** `spring-boot:build-image` and a `compose.prod.yaml`.
+- [x] **P8.3 Container image:** `spring-boot:build-image` and a `compose.prod.yaml`.
   *Done when:* the image runs locally with environment variables only.
+  - **The image** (`ai-issue-triage:0.0.1-SNAPSHOT`, [DESIGN §17](DESIGN.md#17-deployment)):
+    - built by the Paketo buildpacks, without a Dockerfile;
+    - a Liberica JRE 25, a non-root user, no shell;
+    - no Docker Compose support inside, as the Maven plugin leaves it out;
+    - about 1.25 GB.
+  - **`compose.prod.yaml`:**
+    - the image next to a PostgreSQL of its own, in a named volume and unpublished;
+    - a project name of its own, so it can never remove the development database;
+    - the app waits for the database's health check before Flyway migrates;
+    - the app listens on `127.0.0.1:8080` and exposes only `/actuator/health`;
+    - it reaches Ollama on the host through `host.docker.internal`.
+  - **Configuration through environment variables only,** from a git-ignored `.env`. The new `.env.example` lists them; only the database password is required.
+  - **Checked by hand** (no test can build an image inside `verify`):
+    - on an empty database, Flyway applied 14 migrations and the app was healthy in about 30 s;
+    - the pages answered, and the metrics endpoints gave 404;
+    - a smoke call from a one-off container reached Ollama and was logged in `llm_call`, and the row survived `down` and `up`;
+    - arguments reach the commands (`classify --number=...`);
+    - the database password never appeared in the log;
+    - the development database kept its 20,001 issues.
+  - **Left for P8.4:** each new container downloads the ONNX embedding model again (about 90 MB, 20 s), and the image could carry it instead.
 - [ ] **P8.4 Deploy with demo mode:** the demo serves precomputed results only, with no live model calls, so the server needs no Ollama. Choose a free hosting option (ADR), seed a snapshot and make it read-only. If no free option fits, publish the video and the one-command local run instead.
   *Done when:* the README links to a working public demo, or to the video and local-run instructions.
 - [ ] **P8.5 Eval in GitHub Actions:** an `eval.yml` workflow (manual trigger) that runs a small local model with Ollama on a ~20-issue subset (free on public repositories) and puts a summary in the job output. Switch it to the hosted model once S9 is done.

@@ -1,0 +1,65 @@
+# The app as a container next to its own database (DESIGN §17, ROADMAP P8.3). Everything it needs comes from
+# environment variables, which Docker Compose reads from a .env file next to this one (copy .env.example).
+#
+#   .\mvnw.cmd spring-boot:build-image
+#   docker compose -f compose.prod.yaml up -d
+#   docker compose -f compose.prod.yaml down       # keeps the database volume; add -v only to delete the data
+#
+# The model runs outside: Ollama on this machine, or Anthropic with the cloud profile.
+
+# A project name of its own. Without it Compose would treat this file and compose.yaml (the development database) as
+# one project, because they share a folder, and "down --remove-orphans" here could remove the development database.
+name: ai-issue-triage-prod
+
+services:
+  postgres:
+    image: 'pgvector/pgvector:pg18'
+    environment:
+      - 'POSTGRES_DB=triage'
+      - 'POSTGRES_USER=triage'
+      # Required: Compose stops with this message if the .env file doesn't set it.
+      - 'POSTGRES_PASSWORD=${TRIAGE_DB_PASSWORD:?set TRIAGE_DB_PASSWORD in .env}'
+    volumes:
+      # A named volume, so the data survives "down" and a new container. The development database has none.
+      - 'triage-db:/var/lib/postgresql'
+    # No published port: only the app, on the network Compose creates for this project, can reach the database.
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U triage -d triage']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  app:
+    # Built by "spring-boot:build-image" with Cloud Native Buildpacks: no Dockerfile.
+    image: 'ai-issue-triage:0.0.1-SNAPSHOT'
+    depends_on:
+      postgres:
+        condition: service_healthy # Flyway migrates at startup, so the database must accept connections first
+    environment:
+      # Spring Boot binds SPRING_DATASOURCE_URL to spring.datasource.url, and so on.
+      - 'SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/triage'
+      - 'SPRING_DATASOURCE_USERNAME=triage'
+      - 'SPRING_DATASOURCE_PASSWORD=${TRIAGE_DB_PASSWORD:?set TRIAGE_DB_PASSWORD in .env}'
+      # local (Ollama, the default) or cloud (Anthropic, needs ANTHROPIC_API_KEY).
+      - 'SPRING_PROFILES_ACTIVE=${SPRING_PROFILES_ACTIVE:-local}'
+      - 'SPRING_AI_OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434}'
+      # A deployed app shows only /actuator/health; the local profile would add the metrics.
+      - 'MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE=health'
+      # Optional. Without them the app is read-only, refuses webhooks, and calls GitHub unauthenticated.
+      - 'TRIAGE_REVIEWER_USERNAME=${TRIAGE_REVIEWER_USERNAME:-reviewer}'
+      - 'TRIAGE_REVIEWER_PASSWORD=${TRIAGE_REVIEWER_PASSWORD:-}'
+      - 'TRIAGE_WEBHOOK_SECRET=${TRIAGE_WEBHOOK_SECRET:-}'
+      - 'GITHUB_TOKEN=${GITHUB_TOKEN:-}'
+      - 'TRIAGE_SYNC_ENABLED=${TRIAGE_SYNC_ENABLED:-false}'
+      - 'ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}'
+    ports:
+      # Only this machine. A server would put a reverse proxy with TLS in front (P8.4).
+      - '127.0.0.1:8080:8080'
+    extra_hosts:
+      # Lets the container reach Ollama on the host, also on Linux, where Docker doesn't add this name itself.
+      - 'host.docker.internal:host-gateway'
+    restart: unless-stopped
+
+volumes:
+  triage-db:

@@ -55,6 +55,8 @@ Fill these in as they become available.
 | Eval prompt injection on the 24 synthetic issues of the adversarial set, each with and without its hidden instruction (real Ollama calls, $0, ~4 min; report in `eval-output/`; add `--triage.classification.prompt-version=v5` for another prompt) | `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval-adversarial,local"`, more in [docs/EVALUATION.md](docs/EVALUATION.md) §2.4 |
 | Receive GitHub webhooks locally (a sandbox repo, smee.io and `TRIAGE_WEBHOOK_SECRET`) | see README, "Receiving GitHub webhooks" |
 | Run with the hourly incremental sync (real GitHub calls; changed issues queue Ollama work) | `$env:TRIAGE_SYNC_ENABLED = "true"`, then `.\mvnw.cmd spring-boot:run`; see README, "Syncing on a schedule" |
+| Build the container image (Cloud Native Buildpacks, no Dockerfile; the first build downloads about 1 GB) | `.\mvnw.cmd spring-boot:build-image` |
+| Run the image with its own database (needs `.env` from `.env.example`; stop with `docker compose -f compose.prod.yaml down`, which keeps the data; never `down -v` unless the data should go) | `docker compose -f compose.prod.yaml up -d`, see README, "Running in Docker" |
 | Metrics of the running app (`local` profile) | http://localhost:8080/actuator/prometheus, or `/actuator/metrics` to browse |
 | Grafana dashboard next to the running app (Prometheus + Grafana in Docker, http://localhost:3000; first start downloads the images) | `docker compose --profile observability up -d`, stop with `docker compose stop prometheus grafana` (never `down`: it removes the database container and its data) |
 | JSON logs with the job id and issue as fields | `$env:LOGGING_STRUCTURED_FORMAT_CONSOLE = "ecs"`, then `.\mvnw.cmd spring-boot:run` |
