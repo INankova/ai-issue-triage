@@ -94,6 +94,7 @@ The key sub-decisions are recorded as ADRs:
 | [0013](adr/0013-knowledge-base-reuses-issue-embeddings.md) | The knowledge base for suggested replies stores the maintainers' answers and searches with the issues' own embeddings |
 | [0014](adr/0014-prompt-injection-relies-on-review.md) | Prompt injection is contained by the design and human review, not by the prompt; production stays on prompt v1 |
 | [0015](adr/0015-demo-on-render-and-neon-free-tiers.md) | The public demo runs on Render's and Neon's free tiers, from a trimmed snapshot, with no model, and starts from an AOT cache |
+| [0016](adr/0016-own-stylesheet-with-design-tokens.md) | The pages use one stylesheet of our own, built on design tokens, instead of a CSS framework |
 
 ## 6. Architecture
 

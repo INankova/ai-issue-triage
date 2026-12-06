@@ -4,6 +4,7 @@
 <body>
 <header th:replace="~{fragments/page :: header}"></header>
 <main class="narrow">
+    <th:block th:replace="~{fragments/page :: top}"></th:block>
     <h1>Sign in</h1>
 
     <!-- The read-only demo has no reviewer account (`demo`, from DemoNoticeAdvice), so it shows no form (P8.6). -->
@@ -18,10 +19,10 @@
         <p th:if="${param.error}" class="error">Wrong username or password.</p>
 
         <!-- Spring Security reads the username and password fields; th:action adds the CSRF token. -->
-        <form class="login card" method="post" th:action="@{/login}">
+        <form class="login panel" method="post" th:action="@{/login}">
             <label>Username <input type="text" name="username" autocomplete="username" required autofocus></label>
             <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
-            <button type="submit" class="primary">Sign in</button>
+            <button type="submit" class="btn btn-primary">Sign in</button>
         </form>
     </th:block>
 </main>

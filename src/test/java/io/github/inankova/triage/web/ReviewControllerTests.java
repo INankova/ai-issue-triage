@@ -1,5 +1,6 @@
 package io.github.inankova.triage.web;
 
+import static io.github.inankova.triage.issues.Category.BUG;
 import static io.github.inankova.triage.issues.Category.DOCUMENTATION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
@@ -11,8 +12,13 @@ import io.github.inankova.triage.review.Decision;
 import io.github.inankova.triage.review.ReviewDecision;
 import io.github.inankova.triage.review.ReviewException;
 import io.github.inankova.triage.review.ReviewException.Reason;
+import io.github.inankova.triage.review.ReviewQueue;
 import io.github.inankova.triage.review.Reviews;
+import io.github.inankova.triage.triage.TriageStatus;
+import io.github.inankova.triage.triage.TriagedIssue;
 import java.time.Instant;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -47,6 +53,47 @@ class ReviewControllerTests {
         this.mvc = mvc;
     }
 
+    @BeforeEach
+    void nothingElseWaits() {
+        // After a decision the panel offers the next issue in the queue (P8.7); unless a test says otherwise, none.
+        given(reviews.queue(REPO)).willReturn(new ReviewQueue(List.of(), 1, 0));
+    }
+
+    @Test
+    void acceptsAndLinksTheNextIssueInTheQueue() {
+        given(reviews.accept(REPO, 102, 7)).willReturn(new ReviewDecision(1, 7, Decision.ACCEPT, null, DECIDED));
+        given(reviews.queue(REPO))
+                .willReturn(new ReviewQueue(
+                        List.of(new TriagedIssue(
+                                103, "Port setting ignored", BUG, null, 0.4, TriageStatus.NEEDS_REVIEW, DECIDED, 9)),
+                        1,
+                        0));
+
+        assertThat(mvc.post()
+                        .uri("/issues/102/results/7/accept")
+                        .with(csrf())
+                        .header("HX-Request", "true")
+                        .exchange())
+                .bodyText()
+                .contains("Next in queue →")
+                .contains("href=\"/issues/103\"")
+                .contains("Port setting ignored");
+    }
+
+    @Test
+    void saysSoWhenTheQueueIsEmptyAfterADecision() {
+        given(reviews.accept(REPO, 102, 7)).willReturn(new ReviewDecision(1, 7, Decision.ACCEPT, null, DECIDED));
+
+        assertThat(mvc.post()
+                        .uri("/issues/102/results/7/accept")
+                        .with(csrf())
+                        .header("HX-Request", "true")
+                        .exchange())
+                .bodyText()
+                .contains("The review queue is empty.")
+                .doesNotContain("Next in queue");
+    }
+
     @Test
     void acceptsAndAnswersHtmxWithTheReviewPanelOnly() {
         given(reviews.accept(REPO, 102, 7)).willReturn(new ReviewDecision(1, 7, Decision.ACCEPT, null, DECIDED));
@@ -79,7 +126,8 @@ class ReviewControllerTests {
                 .exchange();
 
         assertThat(panel).hasStatusOk().hasViewName("issues/review :: panel");
-        assertThat(panel).bodyText().contains("Corrected to").contains("DOCUMENTATION");
+        // A reviewer's correction is a human's category: a neutral chip, in words (P8.7).
+        assertThat(panel).bodyText().contains("Corrected to <span class=\"chip-human\">Documentation</span>");
     }
 
     @Test

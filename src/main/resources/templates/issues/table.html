@@ -1,7 +1,8 @@
 <!DOCTYPE html>
-<!-- The table of issues that the issues page and the review queue share. Rows where the model and the maintainers
-     disagree are marked: by colour, and by a ≠ with words for a screen reader, since colour alone isn't enough (P8.6).
-     The wrapper lets the table scroll sideways on a narrow screen instead of the whole page. -->
+<!-- The table of issues that the issues page and the review queue share. The model's category is a violet chip with a
+     ✦, the maintainers' a neutral one, so the two never look alike (P8.7). Rows where they disagree are marked: by a
+     red edge, and by a ≠ with words for a screen reader, since colour alone isn't enough (P8.6). The wrapper lets the
+     table scroll sideways on a narrow screen instead of the whole page. -->
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <body>
 <div class="table-scroll" th:fragment="table(issues)">
@@ -10,9 +11,8 @@
     <tr>
         <th class="number">#</th>
         <th>Title</th>
-        <th>Predicted</th>
+        <th>Model</th>
         <th>Maintainers</th>
-        <th class="number">Confidence</th>
         <th>Status</th>
         <th>Classified</th>
     </tr>
@@ -20,18 +20,20 @@
     <tbody>
     <tr th:each="issue : ${issues}" th:class="${issue.disagrees()} ? 'disagrees'">
         <td class="number"><a th:href="@{/issues/{n}(n=${issue.number()})}" th:text="${issue.number()}">101</a></td>
-        <td><a th:href="@{/issues/{n}(n=${issue.number()})}" th:text="${issue.title()}">Startup fails</a></td>
-        <td><span class="category" th:text="${issue.predicted()} ?: 'no answer'">BUG</span></td>
+        <td class="title"><a th:href="@{/issues/{n}(n=${issue.number()})}" th:text="${issue.title()}">Startup fails</a></td>
         <td class="nowrap">
-            <span class="category" th:text="${issue.actual()} ?: '–'">BUG</span>
+            <span th:if="${issue.predicted() != null}" class="chip-model"><span aria-hidden="true">✦</span> <th:block th:text="${@formats.words(issue.predicted())}">Bug</th:block></span>
+            <span th:unless="${issue.predicted() != null}" class="chip-model none">No answer</span>
+            <span th:if="${issue.confidence() != null}" class="confidence"
+                  th:text="${#numbers.formatDecimal(issue.confidence(), 1, 2, 'POINT')}">0.90</span>
+        </td>
+        <td class="nowrap">
+            <span th:if="${issue.actual() != null}" class="chip-human" th:text="${@formats.words(issue.actual())}">Bug</span>
+            <span th:unless="${issue.actual() != null}" class="muted">–</span>
             <th:block th:if="${issue.disagrees()}">
                 <span class="differs" aria-hidden="true">≠</span>
                 <span class="visually-hidden">differs from the model</span>
             </th:block>
-        </td>
-        <td class="number"
-            th:text="${issue.confidence() != null} ? ${#numbers.formatDecimal(issue.confidence(), 1, 2, 'POINT')} : '–'">
-            0.90
         </td>
         <td><span class="status" th:classappend="${#strings.toLowerCase(issue.status())}"
                   th:text="${@formats.words(issue.status())}">Needs review</span></td>

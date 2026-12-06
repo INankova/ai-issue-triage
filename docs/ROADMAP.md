@@ -16,8 +16,8 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 5. Embeddings and duplicates | 6 | 6 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 6 | 12–16 h |
 | 7. Suggested replies | 4 | 4 | 10–14 h |
-| 8. Polish and launch | 8 | 6 | 14–20 h |
-| **Core total** | **69** | **67** | **≈ 100–140 h** |
+| 8. Polish and launch | 9 | 7 | 14–20 h |
+| **Core total** | **70** | **68** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -963,9 +963,38 @@ Design: [DESIGN §10](DESIGN.md#10-suggested-replies-rag)
   - **Left out:**
     - a "next in queue" link;
     - the old LLM-v1 eval rows that have no model name, which is a data problem, not a page problem.
-- [ ] **P8.7 Final README:** GIF or 2-minute video, architecture diagram, results tables, decisions, limitations, and "How I used AI tools".
+- [x] **P8.7 UI redesign:** a modern, professional look for every page, style A ("calm and minimal") chosen from three mockups. It brings a sidebar, design tokens in the one stylesheet, a model's answer that never looks like a human one, the issue page in two columns with tabs, "Next in queue" after a decision, and clear loading, empty and error states. Design: [docs/specs/2026-12-06-ui-redesign.md](specs/2026-12-06-ui-redesign.md). Added after P8.6, so the steps after it moved up by one.
+  *Done when:* every page follows the design at 1280 and 375 px, in demo mode and as a reviewer, and `verify` is green.
+  - **The look:** colours, spacing, radii and font sizes are CSS custom properties at the top of the one stylesheet. No framework and no build step ([ADR-0016](adr/0016-own-stylesheet-with-design-tokens.md)).
+  - **A sidebar** replaces the header. On a phone it becomes a bar at the top whose links wrap.
+  - **The model's answer never looks like a human one:**
+    - the model's category is a violet chip with a ✦;
+    - the maintainers' category, and a reviewer's correction, is a neutral chip with a border;
+    - categories, statuses and reply kinds read as words, and the forms still send the enum's name.
+  - **The issues list and the queue:** the filters are a segmented control, the queue's counts are tiles, a status is a coloured dot with words, and the confidence sits next to the model's chip.
+  - **The issue page:**
+    - the text on the left, with three tabs under it: similar issues, the suggested reply, and earlier classifications;
+    - the decision panel on the right: whether the model and the maintainers agree, their two categories side by side, a confidence bar, the model's reason, and the buttons;
+    - on a phone, the order a reviewer works in: the text, the decision, the tabs;
+    - the tabs are radio inputs and CSS, with no JavaScript. A failed draft without JavaScript opens the reply tab, so its error shows.
+  - **Next in queue →:** after a decision the review panel links the least certain issue still waiting (`ReviewQueue.next()`), with htmx and without it.
+  - **States:**
+    - a failed htmx action says why at the top of the page (`notice.js`, which writes with `textContent` only);
+    - every list says why it is empty;
+    - a 404 or a 500 gets the app's own error page (`error.html`) instead of Spring Boot's Whitelabel page, without the exception's message.
+  - **Tests:**
+    - new: `ReviewQueueTests`, and `ErrorPageTests`, which starts a real server on a random port, since MockMvc doesn't forward an error to `/error`;
+    - the web tests check the chips, the tabs, the verdict, the confidence bar, the words in the review form and "Next in queue";
+    - `verify`: 652 tests, all green.
+  - **The live check:**
+    - at 1280 and 375 px: the issues, the queue, issue pages (with a reply, with earlier classifications, and with the longest title and body), the dashboard, the jobs, sign-in and a 404. No page scrolls sideways at 375 px, and none at 320 px either;
+    - as the reviewer: accepting an issue swapped the panel in place, and its "Next in queue →" opened the least certain issue left;
+    - a POST that the server refuses (403) shows "That didn't work (403). Reload the page and try again." and leaves the page as it was;
+    - **what it found:** on a phone a similar issue's title was squeezed into a 51 px column beside its date. The date now goes on a line of its own there.
+    - **Demo mode** was checked by the tests (`DemoIssuePageTests`, `DemoDeadEndsTests`, `DemoProfileTests`), not by a local run: the launch configuration doesn't start the app with the demo flag. The public demo shows it after the next redeploy.
+- [ ] **P8.8 Final README:** GIF or 2-minute video, architecture diagram, results tables, decisions, limitations, and "How I used AI tools".
   *Done when:* someone who hasn't seen the project understands it in 2 minutes.
-- [ ] **P8.8 API docs and developer ergonomics:** springdoc OpenAPI UI and `http/` request files for the IntelliJ HTTP client.
+- [ ] **P8.9 API docs and developer ergonomics:** springdoc OpenAPI UI and `http/` request files for the IntelliJ HTTP client.
   *Done when:* both are committed and work.
 
 🏁 **M5: launch**
