@@ -20,6 +20,7 @@ A Spring Boot service that triages GitHub issues for a large open-source project
 > - The replies are measured on 30 answered issues with a rubric, scored by an LLM judge and checked against hand scores.
 >
 > - Metrics for Prometheus, an optional Grafana dashboard, and log lines that name their job and issue.
+> - A security pass with evidence for each threat. 24 synthetic issues with hidden instructions show that the local 3B model follows about half of them, with high confidence. So the model can only suggest one of five labels, changes nothing by itself, and every result waits for a reviewer.
 >
 > Phase 8 (polish and launch) is under way. Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
 

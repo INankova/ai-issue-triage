@@ -31,21 +31,27 @@ import io.github.inankova.triage.triage.TriageStatus;
 import io.github.inankova.triage.triage.TriagedIssueDetail;
 import io.github.inankova.triage.triage.TriagedIssueDetail.Result;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.autoconfigure.error.BasicErrorController;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
+import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 /**
  * Who may do what (ROADMAP P4.5, P6.2, P7.3): anyone may read every page but the admin pages; only a signed-in
@@ -142,6 +148,60 @@ class SecurityTests {
                 .hasStatus(HttpStatus.FOUND);
         then(jobs).should(never()).runAgain(anyLong());
         assertThat(mvc.get().uri("/issues").exchange()).bodyText().doesNotContain("href=\"/admin/jobs\"");
+    }
+
+    /**
+     * Every endpoint that can change something, found in the controllers themselves rather than listed by hand, so that
+     * a new one can't be left out of the checks (P8.2). Anonymous visitors are sent to sign in, users without the role
+     * are forbidden, and no request reaches a service. The expected list at the end makes a new endpoint fail this test
+     * until someone looks at it. It covers the controllers this class loads; GitHub's webhook isn't one of them, as it
+     * is open on purpose and checks the signature instead ({@code GitHubWebhookIntegrationTests}).
+     */
+    @Test
+    void everyEndpointThatIsNotAGetNeedsTheReviewerRole(@Autowired RequestMappingHandlerMapping endpoints) {
+        List<String> checked = new ArrayList<>();
+        endpoints.getHandlerMethods().forEach((endpoint, handler) -> {
+            if (handler.getBeanType() == BasicErrorController.class) {
+                return; // Spring Boot's /error page, open to everyone on purpose: it shows why any request failed
+            }
+            Set<RequestMethod> methods = endpoint.getMethodsCondition().getMethods();
+            // A mapping without a method answers every method, POST included.
+            for (RequestMethod method : methods.isEmpty() ? Set.of(RequestMethod.POST) : methods) {
+                if (method == RequestMethod.GET) {
+                    continue;
+                }
+                for (String pattern : endpoint.getPatternValues()) {
+                    String uri = pattern.replaceAll("\\{[^}]+}", "1"); // /issues/{number}/replies -> /issues/1/replies
+                    HttpMethod http = HttpMethod.valueOf(method.name());
+
+                    MvcTestResult anonymous =
+                            mvc.method(http).uri(uri).with(csrf()).exchange();
+                    assertThat(anonymous).as("anonymous " + method + " " + uri).hasStatus(HttpStatus.FOUND);
+                    assertThat(anonymous.getResponse().getRedirectedUrl()).endsWith("/login");
+                    assertThat(mvc.method(http)
+                                    .uri(uri)
+                                    .with(user("bob").roles("VIEWER"))
+                                    .with(csrf())
+                                    .exchange())
+                            .as("viewer " + method + " " + uri)
+                            .hasStatus(HttpStatus.FORBIDDEN);
+                    checked.add(method + " " + pattern);
+                }
+            }
+        });
+
+        then(reviews).shouldHaveNoInteractions();
+        then(drafter).shouldHaveNoInteractions();
+        then(replies).shouldHaveNoInteractions();
+        then(jobs).shouldHaveNoInteractions();
+        assertThat(checked)
+                .containsExactlyInAnyOrder(
+                        "POST /issues/{number}/results/{resultId}/accept",
+                        "POST /issues/{number}/results/{resultId}/correct",
+                        "POST /issues/{number}/replies",
+                        "POST /issues/{number}/replies/{draftId}/approve",
+                        "POST /issues/{number}/replies/{draftId}/reject",
+                        "POST /admin/jobs/{id}/run-again");
     }
 
     @Test
