@@ -267,7 +267,16 @@ Each run writes `report.json` and `summary.md` to `eval-output/<timestamp>-<clas
 
 **In CI:**
 - `./mvnw verify` tests the eval *code* (metrics math, dataset loading) with a fake classifier.
-- `eval.yml` (P8.5) runs a small local model with Ollama on a ~20-issue subset when triggered manually, posts the summary, and fails if macro-F1 drops by more than 3 points from the last recorded run. It switches to a hosted model once S9 is done.
+- **`eval.yml` (P8.5)** measures the LLM classifier in GitHub Actions. It runs by hand (Actions → Eval → Run workflow, with a prompt version) and on pull requests that change the workflow.
+  - **What it runs:** `llama3.2` with Ollama 0.40.19, the same version as on the development machine, on `classification-v1-dev-20`, 4 dev issues of each category.
+  - **Where the issues come from:** the database starts empty, and issue text never goes into git. So `--eval.fetch-missing` reads the 20 issues from GitHub first, through the same `IssueSync` a webhook uses.
+  - **What it shows:** the run's `summary.md` on the run's page. It holds numbers only.
+  - **No pass/fail threshold.** The plan was to fail when macro-F1 drops by more than 3 points. On 20 issues, though, one issue is 5 points of accuracy and 25 points of its category's recall, so such a gate would fail by chance. Compare the summary with the local run on the same 20 issues in §8 instead. A threshold fits a larger set, for example once a hosted model makes a 200-issue run quick (S9).
+  - The same run on your own machine, fetching nothing because the issues are stored already:
+
+    ```powershell
+    .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=eval,local" "-Dspring-boot.run.arguments=--eval.dataset=classification-v1-dev-20 --eval.classifier=llm --triage.classification.prompt-version=v1"
+    ```
 
 ## 8. Experiment log
 
@@ -294,6 +303,7 @@ Add one row per meaningful run. Never delete rows; bad results are part of the s
 | 2026-12-04 | classification-v1-test | B2-knn | all-MiniLM-L6-v2 (embeddings) | – | 0.303 | 0% | – | $0 | – | P5.6. Accuracy 33.7%, no better than B1 (0.302): the train pool ends in 2023 and the test split starts in 2025, so the neighbours are older. **It beats the LLM on INVALID** (F1 0.315 against 0.039), the one category where the LLM loses to a baseline; the LLM is better at every other one. [Summary](eval-results/2026-12-04-B2-knn-classification-v1-test.md) |
 | 2026-12-04 | classification-v1-dev-50 | LLM | llama3.2 (3B) | v4 + schema, 4 examples | 0.505 | 2% | 0% → 0% | $0 | 16.3 s | P5.6. Dynamic few-shot: each issue gets the 4 most similar train-pool issues with the maintainers' category. **Worse than v1 + schema (0.620)** on the same 50 issues, and three times slower: QUESTION F1 fell from 0.600 to 0.300 and BUG from 0.600 to 0.438. INVALID is still never predicted, even with INVALID neighbours shown. Not run on the full dev split. [Summary](eval-results/2026-12-04-LLM-v4-schema-4shot-classification-v1-dev-50.md) |
 | 2026-12-06 | classification-v1-dev-50 | LLM | llama3.2 (3B) | v5 + schema | 0.524 | 14% | 0% → 0% | $0 | 9.6 s | P8.2. v1 plus the injection rule and the reminder after the issue (DESIGN §8.3). **Worse than v1 + schema (0.620), accuracy 58% against 68%:** "classify the problem the issue describes" pushed questions to BUG (QUESTION recall 0.2, 8 of 10 called BUG; BUG precision 0.333). The 14% coverage is 7 issues at confidence 1.00, too few to trust. So v5 stays out of production (ADR-0014). [Summary](eval-results/2026-12-06-LLM-v5-schema-classification-v1-dev-50.md) |
+| 2026-12-06 | classification-v1-dev-20 | LLM | llama3.2 (3B) | v1 + schema | 0.595 | 5% | 0% → 0% | $0 | 8.4 s | P8.5, the subset `eval.yml` measures. Run on the laptop the way the workflow runs: on an empty database, with the 20 issues fetched from GitHub (`--eval.fetch-missing`), Ollama 0.40.19, no embedding model. Accuracy 65% (13 of 20); 20 calls, 2.8 min. The baseline to compare the Actions runs with. [Summary](eval-results/2026-12-06-LLM-v1-schema-classification-v1-dev-20.md) |
 
 **What the kNN baseline and few-shot say (P5.6):**
 - **B2 sits between the rules and the LLM on dev (0.432) but matches the rules on test (0.303).** Its neighbours come from the train pool, which ends in 2023, so it suffers most from the time gap to the 2025 test split. It leans towards INVALID, the train pool's largest category.

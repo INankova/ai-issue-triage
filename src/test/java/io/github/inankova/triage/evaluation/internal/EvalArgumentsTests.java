@@ -39,6 +39,16 @@ class EvalArgumentsTests {
     }
 
     @Test
+    void fetchesMissingIssuesFromGitHubOnlyWhenAsked() {
+        assertThat(parse("--eval.dataset=classification-v1-dev-20", "--eval.classifier=llm", "--eval.fetch-missing")
+                        .fetchMissing())
+                .isTrue();
+        assertThat(parse("--eval.dataset=classification-v1-dev-20", "--eval.classifier=llm")
+                        .fetchMissing())
+                .isFalse(); // a missing issue is an error, as before (P8.5)
+    }
+
+    @Test
     void needsASubsetSizeThatSplitsEvenlyOverTheCategories() {
         assertThatIllegalArgumentException()
                 .isThrownBy(() -> parse("--eval.dataset=classification-v1-dev-52", "--eval.classifier=llm"))
