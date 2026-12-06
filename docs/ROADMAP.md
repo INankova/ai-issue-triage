@@ -870,7 +870,7 @@ Design: [DESIGN §10](DESIGN.md#10-suggested-replies-rag)
     - also checked: pages escape all text (`th:text` only, `hx-disable` around issue and reply text), SQL takes parameters only, only `/actuator/health` is exposed outside `local`, and error pages show no stack trace (Spring Boot's default, which nothing overrides; on the running app a 400 and a 404 showed only the status and the path, as HTML and as JSON).
   - **Gaps, recorded in DESIGN §13:**
     - the rate limit (Bucket4j) and the read-only demo come with the deployment in P8.4; until then the budget cap holds, and no anonymous request can start a model call;
-    - the dependency graph and Dependabot alerts are off in the repository settings, while version updates run weekly from `dependabot.yml`.
+    - the dependency graph and Dependabot alerts were off in the repository settings, while version updates ran weekly from `dependabot.yml`. They are now on, with Dependabot security updates, and no alerts are open. The first Dependabot pull request (#1, Maven 3.10.1 → 3.10.2) was closed unmerged, as `main` already had that version.
   - **Tests:**
     - new: `AdversarialSetTests`, `AdversarialMetricsTests`, `SecretsNotLoggedTests`;
     - new cases in `SecurityTests` (every endpoint that isn't a `GET`) and `TriagePromptTests` (the v5 golden file, the reminder after the issue and in the retry).
