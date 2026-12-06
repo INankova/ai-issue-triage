@@ -58,6 +58,7 @@ Fill these in as they become available.
 | Build the container image (Cloud Native Buildpacks, no Dockerfile; the first build downloads about 1 GB) | `.\mvnw.cmd spring-boot:build-image` |
 | Run the image with its own database (needs `.env` from `.env.example`; stop with `docker compose -f compose.prod.yaml down`, which keeps the data; never `down -v` unless the data should go) | `docker compose -f compose.prod.yaml up -d`, see README, "Running in Docker" |
 | Make the demo snapshot and restore it into the demo's database (on a copy, `triage_demo`; never into git) | see README, "Deploying the demo" |
+| The public demo (read-only, `demo` profile on Render + Neon; sleeps after 15 idle minutes; redeploy on Render to pick up a new image) | https://ai-issue-triage-latest.onrender.com |
 | Metrics of the running app (`local` profile) | http://localhost:8080/actuator/prometheus, or `/actuator/metrics` to browse |
 | Grafana dashboard next to the running app (Prometheus + Grafana in Docker, http://localhost:3000; first start downloads the images) | `docker compose --profile observability up -d`, stop with `docker compose stop prometheus grafana` (never `down`: it removes the database container and its data) |
 | JSON logs with the job id and issue as fields | `$env:LOGGING_STRUCTURED_FORMAT_CONSOLE = "ecs"`, then `.\mvnw.cmd spring-boot:run` |
