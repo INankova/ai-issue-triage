@@ -20,7 +20,11 @@
     </th:block>
 
     <p th:if="${decision == null and !canReview}" class="muted">
-        <a href="/login">Sign in</a> as a reviewer to accept or correct this classification.
+        <!-- Nobody can sign in to the read-only demo (`demo`, from DemoNoticeAdvice, P8.4). -->
+        <th:block th:if="${demo == true}">Reviewing is off in this read-only demo.</th:block>
+        <th:block th:unless="${demo == true}">
+            <a href="/login">Sign in</a> as a reviewer to accept or correct this classification.
+        </th:block>
     </p>
 
     <th:block th:if="${decision == null and canReview}" th:with="latest=${issue.latest()}">

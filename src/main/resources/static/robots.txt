@@ -1,0 +1,3 @@
+# The public demo runs on free hosting with a monthly limit (ROADMAP P8.4); crawlers would use it up.
+User-agent: *
+Disallow: /

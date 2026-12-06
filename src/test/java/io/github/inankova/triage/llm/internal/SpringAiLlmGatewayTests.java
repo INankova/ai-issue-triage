@@ -348,6 +348,22 @@ class SpringAiLlmGatewayTests {
     }
 
     @Test
+    void refusesEveryChatCallWhenThereIsNoChatModel() {
+        // The demo profile sets spring.ai.model.chat=none (P8.4): the server has no model, so nothing can call one.
+        LlmResilience guard = new LlmResilience(
+                new LlmResilienceProperties(null, null, null), LOCAL, ResilienceRegistries.publishingTo(meters), clock);
+        SpringAiLlmGateway gateway = new SpringAiLlmGateway(
+                Optional.empty(), Optional.empty(), new LlmCallLog(jdbc), LOCAL, EMBEDDING, clock, meters, guard);
+
+        assertThatExceptionOfType(IllegalStateException.class)
+                .isThrownBy(() -> gateway.chat(REQUEST))
+                .withMessageContaining("spring.ai.model.chat");
+        // Refused before any call, so there is nothing to log.
+        assertThat(jdbc.sql("SELECT count(*) FROM llm_call").query(Long.class).single())
+                .isZero();
+    }
+
+    @Test
     void opensTheCircuitAfterRepeatedFailuresAndStopsCallingTheModel() {
         // Ollama is down. The circuit breaker judges the last 10 calls once there are at least 5 (ADR-0012).
         SpringAiLlmGateway gateway = gateway(modelDown(), LOCAL);
@@ -524,7 +540,7 @@ class SpringAiLlmGatewayTests {
         LlmResilience guard =
                 new LlmResilience(resilience, properties, ResilienceRegistries.publishingTo(meters), clock);
         return new SpringAiLlmGateway(
-                model, embeddingModel, new LlmCallLog(jdbc), properties, EMBEDDING, clock, meters, guard);
+                Optional.of(model), embeddingModel, new LlmCallLog(jdbc), properties, EMBEDDING, clock, meters, guard);
     }
 
     /**
