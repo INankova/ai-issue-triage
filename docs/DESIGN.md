@@ -578,6 +578,10 @@ The default model is **chosen by the eval** (quality vs. cost vs. latency, P3.7)
 
 **Rule:** `./mvnw verify` never calls a real LLM or GitHub. Tests check *our code*; evals check *the model's behaviour*. Being able to explain that difference clearly is one of the strongest interview answers this project gives you.
 
+**Vector search tests start from a clean table.** The `@DataJpaTest` classes with the same setup share one Spring context, and with it one PostgreSQL container. Each test rolls back its rows, but rolled-back rows stay in `issue_embedding` and its HNSW index as dead rows until a `VACUUM`. If autovacuum *analyzes* the table first, PostgreSQL sees many pages and no live rows. It then picks the HNSW index even for a handful of rows, and the index, crowded with dead copies of the same few test vectors, misses live ones. The CI run of P8.1 failed this way. Locally, autovacuum hadn't reached the table yet. So the search test classes (`SimilarIssueSearchTests`, `SimilarIssueSearchIndexTests`, `KnowledgeBaseSearchTests`) run `VACUUM issue_embedding` before each test, in a `@BeforeTransaction` method, because `VACUUM` can't run inside the test's transaction.
+
+**The iterative-scan tests check that they used the index.** `SimilarIssueSearchIndexTests` and `KnowledgeBaseSearchTests.findsSourcesEvenWhenManyNearerIssuesAreNotSources` exist to prove that `hnsw.iterative_scan` keeps reading rounds of candidates. With only `enable_seqscan = off`, PostgreSQL read the few rows through another index and sorted them. Both tests passed even with iterative scan turned off, so they proved nothing. They now also set `enable_sort = off`, so only the HNSW index can hand out the nearest rows in order. They also assert that the transaction searched through `issue_embedding_hnsw`, using `pg_stat_get_xact_numscans`. With iterative scan turned off, both now fail with an empty result.
+
 ## 17. Deployment
 
 - **Local:** `./mvnw spring-boot:run`. Spring Boot's Docker Compose support starts `compose.yaml` (PostgreSQL + pgvector) automatically.

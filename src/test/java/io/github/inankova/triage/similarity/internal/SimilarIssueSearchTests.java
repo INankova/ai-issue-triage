@@ -16,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.transaction.BeforeTransaction;
 
 /**
  * The similar-issues search with known vectors (ROADMAP P5.3): cosine distance with {@code <=>}, earlier issues only,
@@ -34,14 +35,23 @@ class SimilarIssueSearchTests {
 
     private final IssueWriter issueWriter;
 
+    private final JdbcClient jdbc;
+
     private final IssueEmbeddingStore store;
 
     private final SimilarIssueSearch search;
 
     SimilarIssueSearchTests(@Autowired IssueWriter issueWriter, @Autowired JdbcClient jdbc) {
         this.issueWriter = issueWriter;
+        this.jdbc = jdbc;
         this.store = new IssueEmbeddingStore(jdbc);
         this.search = new SimilarIssueSearch(jdbc);
+    }
+
+    /** Clears away the rows earlier tests rolled back, or the index can miss rows (DESIGN §16). */
+    @BeforeTransaction
+    void removeRowsThatEarlierTestsRolledBack() {
+        jdbc.sql("VACUUM issue_embedding").update();
     }
 
     /**

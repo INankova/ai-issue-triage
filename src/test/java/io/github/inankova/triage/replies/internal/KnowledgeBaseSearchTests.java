@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.transaction.BeforeTransaction;
 
 /**
  * Searching the knowledge base (ROADMAP P7.1): the closed issues nearest to a new one, by the embeddings that P5 made,
@@ -48,6 +49,12 @@ class KnowledgeBaseSearchTests {
         this.jdbc = jdbc;
         this.store = new KnowledgeSourceStore(jdbc);
         this.search = new KnowledgeBaseSearch(jdbc);
+    }
+
+    /** Clears away the rows earlier tests rolled back, or the index can miss rows (DESIGN §16). */
+    @BeforeTransaction
+    void removeRowsThatEarlierTestsRolledBack() {
+        jdbc.sql("VACUUM issue_embedding").update();
     }
 
     @Test
@@ -102,11 +109,16 @@ class KnowledgeBaseSearchTests {
         for (int i = 1; i <= 50; i++) {
             issue(300 + i, REPO, IssueState.CLOSED, vector(1, 0.001f * i));
         }
-        jdbc.sql("SET LOCAL enable_seqscan = off").update(); // use the HNSW index even for so few rows
+        // Use the HNSW index even for so few rows. Without sorting either, only the index can hand out the nearest rows
+        // in order; with enable_seqscan alone, PostgreSQL reads the rows through another index and sorts them.
+        jdbc.sql("SET LOCAL enable_seqscan = off").update();
+        jdbc.sql("SET LOCAL enable_sort = off").update();
+        long scansBefore = hnswIndexScans();
 
         assertThat(search.findSources(REPO, 200, 5))
                 .extracting(KnowledgeSource::number)
                 .containsExactly(101);
+        assertThat(hnswIndexScans()).as("searches through the HNSW index").isGreaterThan(scansBefore);
     }
 
     @Test
@@ -135,6 +147,13 @@ class KnowledgeBaseSearchTests {
         assertThat(search.answerOn(REPO, 101)).contains("Use the property.");
         assertThat(search.answerOn(REPO, 102)).isEmpty();
         assertThat(search.answerOn(REPO, 999)).isEmpty(); // not stored at all
+    }
+
+    /** How many times this transaction has searched through the HNSW index so far. */
+    private long hnswIndexScans() {
+        return jdbc.sql("SELECT pg_stat_get_xact_numscans('issue_embedding_hnsw'::regclass)")
+                .query(Long.class)
+                .single();
     }
 
     private void closedAt(int number, String instant) {
