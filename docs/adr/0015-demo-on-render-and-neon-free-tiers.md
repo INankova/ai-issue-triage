@@ -25,7 +25,7 @@ A tenth of a CPU is the hard part. The image from P8.3 needed **204 seconds** to
 
 ## Decision
 
-**Render's free web service runs the image, and Neon's free plan holds the database.** Both cost nothing, and neither should need a card (for Render, sign-up will tell). Render holds no data, and Neon's database doesn't expire.
+**Render's free web service runs the image, and Neon's free plan holds the database.** Both cost nothing, and neither asked for a card at sign-up. Render holds no data, and Neon's database doesn't expire. Both run in Frankfurt, close to each other.
 
 - **The image comes from GitHub Container Registry.** After every push to `main` whose tests pass, CI builds the image and publishes `ghcr.io/inankova/ai-issue-triage:latest`, also tagged with the commit hash. It uses the workflow's own `GITHUB_TOKEN`, not a personal token. Render runs the image without building anything.
 - **The `demo` profile makes the app read-only and model-free by configuration, not by leaving variables unset.**
@@ -67,7 +67,7 @@ A tenth of a CPU is the hard part. The image from P8.3 needed **204 seconds** to
 
 ## Consequences
 
-- **The first visit after 15 quiet minutes is slow.** Render takes about a minute to wake, the app about 40 seconds to start, and the first page about 5 seconds. Later pages answer in under a second. The README says so next to the link.
+- **The first visit after 15 quiet minutes is slow.** Render takes about a minute to wake, the app about 40 seconds to start, and the first page about 5 seconds. Later pages answer in under a second. Measured on the live demo after 18 idle minutes: 82 s for the first page, 0.8 s for the next. The README says so next to the link.
 - **Neon's 100 compute hours a month are the limit to watch.** The pool closes idle connections after a minute, so the database can suspend between visits, and `robots.txt` keeps polite crawlers out. If the hours run out, the demo stops until the next month, and the data stays.
 - **The demo shows the text of 57 public issues** from `spring-projects/spring-boot`, each linked to GitHub, and no logins or comments. The repository still holds no issue text.
 - **The image grew by the 148 MB cache, and every image build includes the training run.** The image needs G1 to start; the buildpack sets it.

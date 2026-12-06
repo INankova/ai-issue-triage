@@ -896,15 +896,30 @@ Design: [DESIGN §10](DESIGN.md#10-suggested-replies-rag)
     - the database password never appeared in the log;
     - the development database kept its 20,001 issues.
   - **Left for P8.4:** each new container downloads the ONNX embedding model again (about 90 MB, 20 s), and the image could carry it instead.
-- [ ] **P8.4 Deploy with demo mode:** the demo serves precomputed results only, with no live model calls, so the server needs no Ollama. Choose a free hosting option (ADR), seed a snapshot and make it read-only. If no free option fits, publish the video and the one-command local run instead.
+- [x] **P8.4 Deploy with demo mode:** the demo serves precomputed results only, with no live model calls, so the server needs no Ollama. Choose a free hosting option (ADR), seed a snapshot and make it read-only. If no free option fits, publish the video and the one-command local run instead.
   *Done when:* the README links to a working public demo, or to the video and local-run instructions.
-  - **Part 1, everything up to the deployment (done):**
+  - **The demo:** https://ai-issue-triage-latest.onrender.com, linked at the top of the README.
+  - **Part 1, everything up to the deployment:**
     - **Hosting:** Render's free web service runs the image and Neon's free plan holds the database ([ADR-0015](adr/0015-demo-on-render-and-neon-free-tiers.md)).
     - **The `demo` profile** has no chat or embedding model, so the `llm` gateway refuses every call. It runs no job workers and no sync. It ignores the webhook secret, the GitHub token and the reviewer password even if they are set, so nobody can sign in, and the pages say reviewing is off. `DemoProfileTests` starts the app with only `src/main/resources` and checks each of these.
     - **Abuse:** one rate limit for all visitors, 20 requests a second, then `429` (`RateLimitFilter`, Resilience4j instead of Bucket4j). `robots.txt` turns crawlers away, and only `/actuator/health` is exposed.
     - **The snapshot:** `scripts/demo-snapshot.sql` trims a copy of the development database, and `DemoSnapshotScriptTests` checks it. The full text stays for the 57 issues with a result, and every login, comment and knowledge source goes. It reaches the demo's database through `pg_dump` and `pg_restore`, never git. Checked by hand: a 39 MB dump restored in 5 seconds, also a second time with `--clean --if-exists`.
     - **The image:** CI publishes it to `ghcr.io/inankova/ai-issue-triage` after every push to `main` whose tests pass. An AOT cache, G1 pinned and two host settings cut its startup on `--cpus 0.1 --memory 512m` from 204 s to 42 s, at 256 MiB after the start. The demo loads no embedding model, so the 90 MB download P8.3 left open doesn't happen there.
-  - **Part 2, left:** create the Neon and Render accounts, make the image package public, restore the snapshot, check the live site, and link it from the README.
+  - **Part 2, the deployment:**
+    - **Neon:** a free project in Frankfurt with Postgres 18.7, the compute capped at 0.25 CU so the compute hours last. The snapshot was restored from the development database's container.
+    - **Render:** a free web service in Frankfurt running the image from GHCR. The package inherited the repository's public visibility, and neither sign-up asked for a card. The first deploy took 1 min 11 s.
+    - **Checked on the live site:**
+      - health is UP, with the database;
+      - the issues page, an issue's page with its reply draft, the review queue and the dashboard answer in 0.5–1.4 s once awake;
+      - the similar-issues search runs against Neon;
+      - the header shows the demo notice and no sign-in link, and the review panel says reviewing is off;
+      - `/actuator/metrics` and `/actuator/prometheus` give 404;
+      - of 60 requests within a second, 20 passed and 40 got `429` with `Retry-After: 1`;
+      - after 18 idle minutes the first page took 82 s while Render woke the service and the app started, and the next one 0.8 s.
+    - **What the restore taught, now in the README:**
+      - an error from `pg_restore` quotes the whole connection string, password included;
+      - `Read-Host` shows what is typed, so the README now asks with `-AsSecureString`;
+      - a copied connection string can lose its `postgresql://`, so the README checks for it.
 - [ ] **P8.5 Eval in GitHub Actions:** an `eval.yml` workflow (manual trigger) that runs a small local model with Ollama on a ~20-issue subset (free on public repositories) and puts a summary in the job output. Switch it to the hosted model once S9 is done.
   *Done when:* a run completes and shows its summary.
 - [ ] **P8.6 Final README:** GIF or 2-minute video, architecture diagram, results tables, decisions, limitations, and "How I used AI tools".

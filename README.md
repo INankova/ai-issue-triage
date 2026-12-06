@@ -4,6 +4,8 @@
 
 A Spring Boot service that triages GitHub issues for a large open-source project. It classifies issues, finds likely duplicates and drafts replies, and it routes every suggestion through a human review queue. Its accuracy is **measured** against labels the project's maintainers applied.
 
+**Live demo: [ai-issue-triage-latest.onrender.com](https://ai-issue-triage-latest.onrender.com/issues)**. It is read-only and shows results the local model computed earlier, with no model behind it. It runs on a free server that sleeps when nobody visits, so the first page after a quiet spell takes about a minute and a half; later pages answer in about a second. To run everything yourself, see [Getting started](#getting-started).
+
 > 🚧 **Status: the full pipeline runs (milestone M4).** Phases 0–7 are done: foundations, data ingestion, eval datasets and baselines, LLM classification, the review UI, embeddings with duplicate search, background jobs with webhooks, and suggested replies.
 > - An issues page shows each prediction next to the maintainers' label, and a signed-in reviewer can accept or correct it.
 > - A review queue lists what still needs a human, least certain first.
@@ -21,6 +23,8 @@ A Spring Boot service that triages GitHub issues for a large open-source project
 >
 > - Metrics for Prometheus, an optional Grafana dashboard, and log lines that name their job and issue.
 > - A security pass with evidence for each threat. 24 synthetic issues with hidden instructions show that the local 3B model follows about half of them, with high confidence. So the model can only suggest one of five labels, changes nothing by itself, and every result waits for a reviewer.
+>
+> - A public, read-only demo on free hosting, which calls no model and changes no data.
 >
 > Phase 8 (polish and launch) is under way. Progress is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -297,19 +301,34 @@ The public demo runs the image that CI publishes, on Render's free tier, with a 
    docker compose exec -T postgres pg_dump -U triage -d triage_demo --format=custom --no-owner --no-privileges -f /tmp/triage-demo.dump
    ```
 
-2. **Create the database** in a free Neon project, with Postgres 18 like the development database. Copy its connection string for a direct connection, not the pooled one (whose host name contains `-pooler`).
-3. **Restore the snapshot into it.** `Read-Host` keeps the connection string, password included, out of the PowerShell history, and `-e DEMO_DATABASE_URL` hands it to the container without putting it on a command line. The schema arrives with Flyway's history, so the app runs no migration on its first start. For a later snapshot, add `--clean --if-exists` after `pg_restore` to replace what is there.
+2. **Create the database** in a free Neon project, with Postgres 18 like the development database, in the region where the app will run (the demo uses Frankfurt for both). Copy its connection string for a direct connection, not the pooled one (whose host name contains `-pooler`). Lowering the compute's maximum size from 2 to 0.25 CU (Computes, Edit) makes the 100 free compute hours last: they count size times time.
+3. **Restore the snapshot into it, from the project folder.** Do this before the app's first start: on an empty database Flyway would create the schema, and the restore would then collide with it.
+   - The first command asks for the connection string without showing it. The second turns it back into plain text for this one PowerShell session.
+   - `-e DEMO_DATABASE_URL` hands it to the container without putting it on a command line.
+   - The schema arrives with Flyway's history, so the app runs no migration on its first start.
+   - For a later snapshot, add `--clean --if-exists` after `pg_restore` to replace what is there.
 
    ```powershell
-   $env:DEMO_DATABASE_URL = Read-Host "Neon connection string"
+   $secure = Read-Host "Neon connection string" -AsSecureString
+   ```
+
+   ```powershell
+   $env:DEMO_DATABASE_URL = [System.Net.NetworkCredential]::new("", $secure).Password
+   ```
+
+   The next check must print `True`. If it prints `False`, the copy left out the beginning: add it with `$env:DEMO_DATABASE_URL = "postgresql://" + $env:DEMO_DATABASE_URL`.
+
+   ```powershell
+   $env:DEMO_DATABASE_URL.StartsWith("postgresql://")
    ```
 
    ```powershell
    docker compose exec -T -e DEMO_DATABASE_URL postgres sh -c 'pg_restore --no-owner --no-privileges --dbname=$DEMO_DATABASE_URL /tmp/triage-demo.dump'
    ```
 
-   Then clean up: `Remove-Item Env:DEMO_DATABASE_URL`, `docker compose exec -T postgres rm /tmp/triage-demo.dump /tmp/demo-snapshot.sql`, and `docker compose exec -T postgres psql -U triage -d postgres -c "DROP DATABASE triage_demo"`.
-4. **Run the image on Render.** CI publishes `ghcr.io/inankova/ai-issue-triage:latest` after every push to `main` whose tests pass. Render can pull it once the package is public (on GitHub: the package's settings, "Change visibility"). Create a web service from that existing image, on the free instance type, with the health check path `/actuator/health` and these environment variables:
+   - **Silence means success.** An error message from `pg_restore` can quote the whole connection string, password included: hide the password before sharing it.
+   - Then clean up: `Remove-Item Env:DEMO_DATABASE_URL`, `docker compose exec -T postgres rm /tmp/triage-demo.dump /tmp/demo-snapshot.sql`, and `docker compose exec -T postgres psql -U triage -d postgres -c "DROP DATABASE triage_demo"`.
+4. **Run the image on Render.** CI publishes `ghcr.io/inankova/ai-issue-triage:latest` after every push to `main` whose tests pass. The package inherits the repository's public visibility, so Render pulls it without credentials. Create a web service from that existing image, on the free instance type in the database's region. Set the health check path `/actuator/health` (under Advanced) and these environment variables:
 
    | Variable | Value |
    |---|---|
@@ -321,7 +340,7 @@ The public demo runs the image that CI publishes, on Render's free tier, with a 
 
 Things to know:
 
-- **The first visit after 15 quiet minutes is slow.** Render takes about a minute to wake the service, the app about 40 seconds to start, and the first page about 5 seconds. Later pages answer in under a second.
+- **The first visit after 15 quiet minutes is slow,** while Render wakes the service and the app starts: 82 seconds, measured on the live demo. The next page took 0.8 seconds.
 - **Render doesn't pull a newer `latest` by itself.** Redeploy the service after CI has published a new image.
 - **Neon's free plan has 100 compute hours a month.** The demo closes idle database connections after a minute, so the database can sleep between visits. If the hours run out, the demo stops until the next month, and the data stays.
 

@@ -636,6 +636,15 @@ The default model is **chosen by the eval** (quality vs. cost vs. latency, P3.7)
     - startup went from 204 s to 42 s with the AOT cache and `-XX:TieredStopAtLevel=1`;
     - memory was 256 MiB after the start and 288 MiB after browsing;
     - the first page took 5 s, and later pages 0.1–0.7 s.
+- **As built (P8.4, part 2: the deployment):** https://ai-issue-triage-latest.onrender.com
+  - **Render:** a free web service in Frankfurt runs `ghcr.io/inankova/ai-issue-triage:latest`, with the host settings from ADR-0015 and the health check on `/actuator/health`. It doesn't follow new images by itself: a redeploy picks up the newest `latest`.
+  - **Neon:** a free project in Frankfurt with Postgres 18.7. The compute is capped at 0.25 CU, so the 100 compute hours a month last. It holds the restored snapshot.
+  - **Checked on the live site:**
+    - health is UP with the database;
+    - the pages answer in 0.5–1.4 s once awake, and the similar-issues search runs against Neon;
+    - the metrics endpoints give 404;
+    - 60 requests within a second got 20 answers and 40 `429`s;
+    - after 18 idle minutes the first page took 82 s, and the next one 0.8 s.
 
 ## 18. Code layout
 
