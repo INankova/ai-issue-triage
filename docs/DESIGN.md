@@ -630,7 +630,7 @@ The default model is **chosen by the eval** (quality vs. cost vs. latency, P3.7)
     - it keeps the full text of the 57 issues with a result;
     - every other issue keeps only its number, title, state, link and embedding, for the similar-issues panel;
     - it drops every login, comment and knowledge source, the work queue and the import history.
-    - `pg_dump` and `pg_restore` carry it to the demo's database, never through git. README, "Deploying the demo", has the steps.
+    - `pg_dump` and `pg_restore` carry it to the demo's database, never through git. [OPERATIONS, "Deploying the demo"](OPERATIONS.md#deploying-the-demo) has the steps.
   - **CI publishes the image** to `ghcr.io/inankova/ai-issue-triage` after each green push to `main`, tagged `latest` and with the commit hash, with the workflow's own `GITHUB_TOKEN`.
   - **The image starts from an AOT cache** (Java 25). The buildpack records it in a training run without a database, and G1 is pinned at both ends, because the Serial collector a small server would pick can't load it.
   - **Checked by hand** on `docker run --cpus 0.1 --memory 512m`, against a pgvector container restored from the snapshot (5 s, 94 MB):

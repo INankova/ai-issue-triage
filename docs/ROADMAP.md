@@ -16,8 +16,8 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 5. Embeddings and duplicates | 6 | 6 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 6 | 12–16 h |
 | 7. Suggested replies | 4 | 4 | 10–14 h |
-| 8. Polish and launch | 9 | 7 | 14–20 h |
-| **Core total** | **70** | **68** | **≈ 100–140 h** |
+| 8. Polish and launch | 9 | 8 | 14–20 h |
+| **Core total** | **70** | **69** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -992,8 +992,40 @@ Design: [DESIGN §10](DESIGN.md#10-suggested-replies-rag)
     - a POST that the server refuses (403) shows "That didn't work (403). Reload the page and try again." and leaves the page as it was;
     - **what it found:** on a phone a similar issue's title was squeezed into a 51 px column beside its date. The date now goes on a line of its own there.
     - **Demo mode** was checked by the tests (`DemoIssuePageTests`, `DemoDeadEndsTests`, `DemoProfileTests`), not by a local run: the launch configuration doesn't start the app with the demo flag. The public demo shows it after the next redeploy.
-- [ ] **P8.8 Final README:** GIF or 2-minute video, architecture diagram, results tables, decisions, limitations, and "How I used AI tools".
+- [x] **P8.8 Final README:** GIF or 2-minute video, architecture diagram, results tables, decisions, limitations, and "How I used AI tools".
   *Done when:* someone who hasn't seen the project understands it in 2 minutes.
+  - **Design:** [docs/specs/2026-12-06-final-readme.md](specs/2026-12-06-final-readme.md), with its [plan](specs/2026-12-06-final-readme-plan.md).
+  - **A README for a first-time reader:**
+    - 364 lines before, 139 after;
+    - 961 words above "Getting started" before, 690 after: about 3 minutes at 250 words a minute;
+    - that is a reading proxy for "2 minutes", not a test with a stranger.
+  - **The order:**
+    - what it is and the live demo, with a screenshot;
+    - what you'll see, the results, how it works, the tech stack;
+    - the key decisions with their ADRs, the limitations, and how AI tools were used;
+    - a quick start of three commands.
+  - **Screenshots, not a GIF or a video,** as the author chose:
+    - four PNGs in `docs/images/`, taken from the public demo on 2026-12-17 with headless Chrome at 1440×900;
+    - the dashboard's table is cut off at 1280;
+    - the issue page's text is blurred, because the repository stores no issue text. Titles show, as on the demo.
+  - **Three claims the evaluation disproved are corrected:**
+    - the confidence isn't calibrated, so every result goes to a reviewer;
+    - the duplicate judge runs, but the 3B model can't pick the original, so a reviewer sees the similar issues;
+    - nothing is ever posted.
+  - **The diagram follows the code:** the queue runs EMBED, CLASSIFY and DUPLICATE_CHECK, and a reply is drafted when a reviewer asks for one.
+  - **`docs/OPERATIONS.md`:**
+    - it holds the setup guide, moved unchanged except for heading levels and links one folder deeper;
+    - `CLAUDE.md`, DESIGN, DATA, ADR-0009 and `scripts/demo-snapshot.sql` point to it;
+    - the demo's "Run it yourself" link still lands on the README's `#getting-started`.
+  - **Checked by a script kept out of the repository.** It covers:
+    - links and anchors, by GitHub's slug rule;
+    - the word count and the sections;
+    - the images and their alt text, with exact file-name case;
+    - that the old claims are gone;
+    - that the moved text is unchanged.
+    - It failed with 31 problems before the change and passes after.
+  - **`verify`:** 652 tests, all green.
+  - **What it found:** on the issue page, a long label (`status: pending-design-work` on #52924) runs past the decision panel's right edge at 1280 and 1440 px. It isn't fixed here.
 - [ ] **P8.9 API docs and developer ergonomics:** springdoc OpenAPI UI and `http/` request files for the IntelliJ HTTP client.
   *Done when:* both are committed and work.
 
