@@ -1025,7 +1025,7 @@ Design: [DESIGN §10](DESIGN.md#10-suggested-replies-rag)
     - that the moved text is unchanged.
     - It failed with 31 problems before the change and passes after.
   - **`verify`:** 652 tests, all green.
-  - **What it found:** on the issue page, a long label (`status: pending-design-work` on #52924) runs past the decision panel's right edge at 1280 and 1440 px. It isn't fixed here.
+  - **What it found:** on the issue page, a long label (`status: pending-design-work` on #52924) runs past the decision panel's right edge at 1280 and 1440 px. It isn't fixed here; a later fix lets a label wrap (`.small .chip`), guarded by `StylesheetTests`.
 - [x] **P8.9 API docs and developer ergonomics:** springdoc OpenAPI UI and `http/` request files for the IntelliJ HTTP client.
   *Done when:* both are committed and work.
   - **Design:** [docs/specs/2026-12-17-api-docs.md](specs/2026-12-17-api-docs.md), with its [plan](specs/2026-12-17-api-docs-plan.md).
