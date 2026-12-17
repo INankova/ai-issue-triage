@@ -61,6 +61,8 @@ Fill these in as they become available.
 | Make the demo snapshot and restore it into the demo's database (on a copy, `triage_demo`; never into git) | see [OPERATIONS](docs/OPERATIONS.md#deploying-the-demo) |
 | The public demo (read-only, `demo` profile on Render + Neon; sleeps after 15 idle minutes; redeploy on Render to pick up a new image) | https://ai-issue-triage-latest.onrender.com |
 | Metrics of the running app (`local` profile) | http://localhost:8080/actuator/prometheus, or `/actuator/metrics` to browse |
+| API docs of the running app (Swagger UI for the read-only JSON API and the webhook; the OpenAPI description at `/v3/api-docs`) | http://localhost:8080/swagger-ui.html |
+| Run the `http/` request files without IntelliJ (the HTTP client's CLI in Docker; `webhook.http` needs the secret in the git-ignored `http/http-client.private.env.json`) | `docker run --rm -v "${PWD}\http:/workdir" jetbrains/intellij-http-client -D --env-file http-client.env.json --private-env-file http-client.private.env.json --env local api.http webhook.http actuator.http`, see [OPERATIONS](docs/OPERATIONS.md#the-json-api-and-the-http-files) |
 | Grafana dashboard next to the running app (Prometheus + Grafana in Docker, http://localhost:3000; first start downloads the images) | `docker compose --profile observability up -d`, stop with `docker compose stop prometheus grafana` (never `down`: it removes the database container and its data) |
 | JSON logs with the job id and issue as fields | `$env:LOGGING_STRUCTURED_FORMAT_CONSOLE = "ecs"`, then `.\mvnw.cmd spring-boot:run` |
 | Export reviewed labels as feedback data (dev and test issues held out; report in `eval-output/`) | `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=review-export"` |

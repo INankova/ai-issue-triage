@@ -82,6 +82,17 @@ class DemoProfileTests {
     }
 
     @Test
+    void documentsTheApiButNotTheWebhook() {
+        // The demo has no webhook secret and changes nothing, so its API docs leave the webhook out (P8.9).
+        assertThat(mvc.get().uri("/v3/api-docs").exchange())
+                .bodyJson()
+                .extractingPath("$.paths")
+                .asMap()
+                .containsKey("/api/issues")
+                .doesNotContainKey("/webhooks/github");
+    }
+
+    @Test
     void letsNobodySignIn() {
         MvcTestResult answer = mvc.post()
                 .uri("/login")

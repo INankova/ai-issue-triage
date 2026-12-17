@@ -1,0 +1,70 @@
+# The read-only JSON API (ROADMAP P8.9), for the IntelliJ HTTP client.
+# Choose an environment from http-client.env.json: local (the app on this computer) or demo (the public demo, which
+# can take a minute to wake up). Each request checks its own answer; "Run All Requests in File" runs them in order.
+
+### The classified issues: the newest classification of each
+GET {{host}}/api/issues
+
+> {%
+    client.test("200 with a list of issues", () => {
+        client.assert(response.status === 200, "Expected 200, got " + response.status);
+        client.assert(response.contentType.mimeType === "application/json", "Expected JSON, got " + response.contentType.mimeType);
+        client.assert(response.body.length > 0, "Expected at least one classified issue");
+    });
+    // The request after the next one opens the first issue of this list.
+    client.global.set("issueNumber", response.body[0].number);
+%}
+
+### Only the issues where the model and the maintainers chose different categories
+GET {{host}}/api/issues?filter=disagreements
+
+> {%
+    client.test("200, and every issue disagrees", () => {
+        client.assert(response.status === 200, "Expected 200, got " + response.status);
+        client.assert(response.body.every(issue => issue.disagrees), "Expected only disagreements");
+    });
+%}
+
+### One issue: every classification it got and the review decision on the newest
+GET {{host}}/api/issues/{{issueNumber}}
+
+> {%
+    client.test("200 with the issue, without its text", () => {
+        client.assert(response.status === 200, "Expected 200, got " + response.status);
+        client.assert(response.body.number === client.global.get("issueNumber"), "Expected the issue asked for");
+        client.assert(response.body.classifications.length > 0, "Expected at least one classification");
+        client.assert(response.body.body === undefined, "The API never returns the issue text");
+    });
+%}
+
+### An issue that was never classified: a 404 Problem Detail
+GET {{host}}/api/issues/999999
+
+> {%
+    client.test("404 as application/problem+json", () => {
+        client.assert(response.status === 404, "Expected 404, got " + response.status);
+        client.assert(response.contentType.mimeType === "application/problem+json", "Expected a Problem Detail, got " + response.contentType.mimeType);
+        client.assert(response.body.detail === "No classification of #999999", "Unexpected detail: " + response.body.detail);
+    });
+%}
+
+### An unknown filter: a 400 Problem Detail
+GET {{host}}/api/issues?filter=everything
+
+> {%
+    client.test("400 as application/problem+json", () => {
+        client.assert(response.status === 400, "Expected 400, got " + response.status);
+        client.assert(response.contentType.mimeType === "application/problem+json", "Expected a Problem Detail, got " + response.contentType.mimeType);
+    });
+%}
+
+### The latest eval runs, as the dashboard shows them
+GET {{host}}/api/eval-runs
+
+> {%
+    client.test("200 with a list of runs", () => {
+        client.assert(response.status === 200, "Expected 200, got " + response.status);
+        client.assert(response.contentType.mimeType === "application/json", "Expected JSON, got " + response.contentType.mimeType);
+        client.assert(Array.isArray(response.body), "Expected a list");
+    });
+%}

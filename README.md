@@ -120,6 +120,8 @@ You need JDK 25, Docker Desktop, and Ollama with the `llama3.2` model. The impor
 .\mvnw.cmd spring-boot:run   # starts PostgreSQL via Docker Compose automatically
 ```
 
+While it runs, http://localhost:8080/swagger-ui.html describes the read-only JSON API, and [`http/`](http/) has requests to try it from IntelliJ ([OPERATIONS](docs/OPERATIONS.md#the-json-api-and-the-http-files)).
+
 The full guide, with every command, signing in as a reviewer, webhooks and deployment: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 ## Documentation
@@ -127,7 +129,8 @@ The full guide, with every command, signing in as a reviewer, webhooks and deplo
 | Document | Contents |
 |---|---|
 | [DESIGN](docs/DESIGN.md) | Goals, architecture, data model, AI pipeline, security, cost |
-| [OPERATIONS](docs/OPERATIONS.md) | Every command, signing in as a reviewer, webhooks, the scheduled sync, metrics, a hosted model, Docker, deploying the demo |
+| [OPERATIONS](docs/OPERATIONS.md) | Every command, signing in as a reviewer, the JSON API, webhooks, the scheduled sync, metrics, a hosted model, Docker, deploying the demo |
+| [Swagger UI](https://ai-issue-triage-latest.onrender.com/swagger-ui.html) · [`http/`](http/) | The read-only JSON API on the demo, and requests for the IntelliJ HTTP client |
 | [ROADMAP](docs/ROADMAP.md) | Step-by-step plan with progress |
 | [EVALUATION](docs/EVALUATION.md) | Datasets, metrics, baselines, experiment log |
 | [DATA](docs/DATA.md) | What the imported issues look like: labels, exclusions, conflicts, text lengths, duplicates |

@@ -1,0 +1,42 @@
+# GitHub's webhook (ROADMAP P6.4), signed the way GitHub signs it, for the IntelliJ HTTP client.
+# The local environment only: the demo has no secret, so it answers every delivery with 401.
+# The app must run with TRIAGE_WEBHOOK_SECRET set, and the same value goes in http-client.private.env.json next to
+# this file, which git ignores:
+#   {"local": {"webhookSecret": "the value of TRIAGE_WEBHOOK_SECRET"}}
+# A ping changes nothing: the app logs it and answers 204.
+
+### A ping, signed with the shared secret: 204
+< {%
+    // GitHub's signature: "sha256=" and the HMAC-SHA256 of the body with the shared secret, in hex.
+    const secret = request.environment.get("webhookSecret");
+    const body = request.body.tryGetSubstituted();
+    request.variables.set("signature", "sha256=" + crypto.hmac.sha256().withTextSecret(secret).updateWithText(body).digest().toHex());
+%}
+POST {{host}}/webhooks/github
+Content-Type: application/json
+X-GitHub-Event: ping
+X-GitHub-Delivery: {{$random.uuid}}
+X-Hub-Signature-256: {{signature}}
+
+{"zen": "A test ping", "hook_id": 1}
+
+> {%
+    client.test("204: signed, and nothing to do", () => {
+        client.assert(response.status === 204, "Expected 204, got " + response.status);
+    });
+%}
+
+### The same ping with a wrong signature: 401
+POST {{host}}/webhooks/github
+Content-Type: application/json
+X-GitHub-Event: ping
+X-GitHub-Delivery: {{$random.uuid}}
+X-Hub-Signature-256: sha256=0000000000000000000000000000000000000000000000000000000000000000
+
+{"zen": "A test ping", "hook_id": 1}
+
+> {%
+    client.test("401: the signature is wrong", () => {
+        client.assert(response.status === 401, "Expected 401, got " + response.status);
+    });
+%}

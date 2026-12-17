@@ -93,6 +93,8 @@ Curated official documentation for every part of the project. All links were che
 |---|---|
 | [Thymeleaf](https://www.thymeleaf.org/documentation.html) · [htmx](https://htmx.org/docs/) | Server-rendered UI with partial updates |
 | [springdoc-openapi](https://springdoc.org/) | OpenAPI UI (P8.9) |
+| [Error responses (Problem Details)](https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-ann-rest-exceptions.html) · [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) | The JSON API's errors (P8.9) |
+| [IntelliJ HTTP client](https://www.jetbrains.com/help/idea/http-client-in-product-code-editor.html) · [its CLI](https://www.jetbrains.com/help/idea/http-client-cli.html) | The request files in `http/` (P8.9) |
 | [Mermaid](https://mermaid.js.org/intro/) | Diagrams that render on GitHub |
 | [ADR resources](https://adr.github.io/) | Architecture decision records |
 | [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) | Commit message format |
