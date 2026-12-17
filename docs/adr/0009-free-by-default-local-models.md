@@ -15,7 +15,7 @@ The development machine, checked on 2026-11-26: AMD Ryzen 5 7530U (6 cores / 12 
 - **The hosted provider (Anthropic Claude) is fully implemented behind the `cloud` profile** but stays off until an API key exists (P3.9):
   - model names and prices live in `application-cloud.yml`;
   - contract tests run against a WireMock stub of the provider API (`spring.ai.anthropic.base-url` pointed at WireMock). They cover request mapping, structured-output parsing and rate-limit/overload errors, with no real calls and no cost;
-  - switching on means setting `ANTHROPIC_API_KEY` and starting with the `cloud` profile, as documented in the README (stretch goal S9).
+  - switching on means setting `ANTHROPIC_API_KEY` and starting with the `cloud` profile, as documented in [OPERATIONS](../OPERATIONS.md#switching-on-a-hosted-model-optional-costs-money) (stretch goal S9).
 - Nothing in the build, the tests or a local run requires a paid key.
 - The public demo serves precomputed results with no live model calls, so the server needs no LLM at all.
 

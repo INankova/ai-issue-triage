@@ -8,7 +8,7 @@ What the imported issues look like, measured before any evaluation dataset is bu
 | **Data** | The 20,000 most recently created issues of [spring-projects/spring-boot](https://github.com/spring-projects/spring-boot): #29433–#52983, created 2022-01-16 to 2026-11-28 |
 | **Not imported** | 3,077 pull requests (23,077 entries seen) |
 | **Comments** | 1,636 comments on the 722 issues marked as duplicates (P1.6) |
-| **Reproduce** | Import with `--limit=20000` (README), then run the queries below against the local database (`docker exec -it ai-issue-triage-postgres-1 psql -U triage -d triage`). Numbers move a little whenever the import runs again. |
+| **Reproduce** | Import with `--limit=20000` ([OPERATIONS](OPERATIONS.md#commands)), then run the queries below against the local database (`docker exec -it ai-issue-triage-postgres-1 psql -U triage -d triage`). Numbers move a little whenever the import runs again. |
 
 This report holds counts only, no issue text ([CLAUDE.md](../CLAUDE.md)).
 

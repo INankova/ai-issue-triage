@@ -3,7 +3,7 @@
 --
 --   psql --single-transaction -v ON_ERROR_STOP=1 -U triage -d triage_demo -f demo-snapshot.sql
 --
--- README, "Deploying the demo", has every step. The snapshot goes to the demo's database, never into git.
+-- docs/OPERATIONS.md, "Deploying the demo", has every step. The snapshot goes to the demo's database, never into git.
 --
 -- The demo shows the issues that have a result: their title, labels, text and results. Every other issue keeps only
 -- what the similar-issues panel and the links to GitHub need: its number, title, state, link and embedding. Nothing
