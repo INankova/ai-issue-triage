@@ -24,6 +24,11 @@ server:
       # Each thread needs memory for its stack, and the free server has 512 MB in all.
       max: 20
 
+springdoc:
+  # The demo has no webhook secret and changes nothing, so its API docs list only the read-only API (P8.9).
+  paths-to-match:
+    - /api/**
+
 triage:
   demo:
     # The header says it's a read-only demo and leaves out the sign-in link.

@@ -16,8 +16,8 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 5. Embeddings and duplicates | 6 | 6 | 14–18 h |
 | 6. Jobs, webhooks, resilience | 6 | 6 | 12–16 h |
 | 7. Suggested replies | 4 | 4 | 10–14 h |
-| 8. Polish and launch | 9 | 8 | 14–20 h |
-| **Core total** | **70** | **69** | **≈ 100–140 h** |
+| 8. Polish and launch | 9 | 9 | 14–20 h |
+| **Core total** | **70** | **70** | **≈ 100–140 h** |
 | 9. Stretch goals (pick 1–3) | 9 | 0 | 5–20 h each |
 | 10. Job-search packaging | 5 | 0 | 4–6 h |
 
@@ -33,7 +33,7 @@ The step-by-step plan for AI Issue Triage, and the **single source of truth for 
 | 🏁 M2 | Data in | ~5,000 issues imported, eval sets frozen, baseline measured (end of Phase 2). ✅ Reached 2026-11-30 (20,000 issues) |
 | 🏁 M3 | **MVP** | LLM triage with measured accuracy, visible on a page (Phase 3 + P4.1). ✅ Reached 2026-12-01 |
 | 🏁 M4 | Full pipeline | Review workflow, duplicates, background jobs, webhooks (end of Phase 6). ✅ Reached 2026-12-05 |
-| 🏁 M5 | Launch | Replies, deployed demo, polished README (end of Phase 8) |
+| 🏁 M5 | Launch | Replies, deployed demo, polished README (end of Phase 8). ✅ Reached 2026-12-17 |
 
 ## How to work through a step
 
@@ -1026,10 +1026,33 @@ Design: [DESIGN §10](DESIGN.md#10-suggested-replies-rag)
     - It failed with 31 problems before the change and passes after.
   - **`verify`:** 652 tests, all green.
   - **What it found:** on the issue page, a long label (`status: pending-design-work` on #52924) runs past the decision panel's right edge at 1280 and 1440 px. It isn't fixed here.
-- [ ] **P8.9 API docs and developer ergonomics:** springdoc OpenAPI UI and `http/` request files for the IntelliJ HTTP client.
+- [x] **P8.9 API docs and developer ergonomics:** springdoc OpenAPI UI and `http/` request files for the IntelliJ HTTP client.
   *Done when:* both are committed and work.
+  - **Design:** [docs/specs/2026-12-17-api-docs.md](specs/2026-12-17-api-docs.md), with its [plan](specs/2026-12-17-api-docs-plan.md).
+  - **Why a small API first:** the app had one machine endpoint, the webhook. Everything else is pages and htmx forms, so Swagger UI would have been nearly empty.
+  - **A read-only JSON API** in `web`. It uses the same queries as the pages and writes nothing:
+    - `GET /api/issues?filter=`;
+    - `GET /api/issues/{number}`;
+    - `GET /api/eval-runs`.
+  - **The responses** are records of their own, with no issue text and no database ids. Strict JSON tests pin every field.
+  - **Errors are Problem Details** (`application/problem+json`):
+    - 404 for an issue that was never classified;
+    - 400 for an unknown filter or a number that isn't one.
+    - The advice covers only the API's controllers, so the pages keep their error page.
+  - **Swagger UI** (springdoc-openapi 3.3.0) at `/swagger-ui.html` lists the API and the webhook. The demo's lists only the API.
+  - **`http/`:** `api.http`, `webhook.http` and `actuator.http`, with the environments `local` and `demo`.
+    - Each request checks its answer.
+    - The webhook request is signed in a pre-request script. Its secret goes in a git-ignored private file.
+  - **Checked live** on the local app with the HTTP client's CLI in Docker: 9 requests, 0 failed tests.
+    - With a wrong secret, the signed `ping` fails as it should (401 instead of 204), so the checks really run.
+    - "Try it out" in Swagger UI answers 200.
+  - **What the live check found:** the description gave the server as the address the app sees, and its answers as `*/*`.
+    - Behind the demo host's proxy, that address is `http`, and a browser refuses to call it from an `https` page.
+    - Now the server is relative (`/`) and the API declares `application/json`, pinned by a test.
+  - **Left for after the merge:** redeploy the demo, then run `api.http` with the `demo` environment.
+  - **`verify`:** 666 tests, all green.
 
-🏁 **M5: launch**
+🏁 **M5: launch** ✅ reached 2026-12-17
 
 ## Phase 9: Stretch goals (pick 1–3)
 

@@ -112,6 +112,13 @@ management:
         # Time buckets for triage.duration, so Prometheus can work out its p50 and p95 (the Grafana dashboard).
         triage.duration: true
 
+springdoc:
+  # The OpenAPI description (/v3/api-docs) and Swagger UI (/swagger-ui.html) list the JSON API and the webhook (P8.9).
+  # The HTML pages and their htmx fragments are not an API, so they stay out. The demo leaves out the webhook too.
+  paths-to-match:
+    - /api/**
+    - /webhooks/github
+
 logging:
   pattern:
     # What a log line of a background job carries (P8.1): the job id and the issue, such as

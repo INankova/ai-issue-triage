@@ -25,6 +25,8 @@ Thumbs.db
 .env
 *.env
 !.env.example
+# The IntelliJ HTTP client's private variables, such as the webhook secret (P8.9)
+http/http-client.private.env.json
 
 # Raw eval output (summaries worth keeping go to docs/eval-results/)
 eval-output/

@@ -73,7 +73,8 @@ class IssuesController {
         return "issues/detail";
     }
 
-    private static TriageFilter parse(String filter) {
+    /** Also used by {@link IssuesApiController}, so the page and the API accept the same filters (P8.9). */
+    static TriageFilter parse(String filter) {
         return switch (filter) {
             case "all" -> TriageFilter.ALL;
             case "disagreements" -> TriageFilter.DISAGREEMENTS;

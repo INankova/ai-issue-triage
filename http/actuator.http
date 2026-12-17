@@ -1,0 +1,13 @@
+# The health check (ROADMAP P0.13), for the IntelliJ HTTP client. The demo host uses it to decide whether the app is
+# alive.
+
+### Is the app up? The database is a component of its own.
+GET {{host}}/actuator/health
+
+> {%
+    client.test("200 and UP, the database too", () => {
+        client.assert(response.status === 200, "Expected 200, got " + response.status);
+        client.assert(response.body.status === "UP", "Expected UP, got " + response.body.status);
+        client.assert(response.body.components.db.status === "UP", "Expected the database UP");
+    });
+%}

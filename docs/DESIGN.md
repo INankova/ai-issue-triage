@@ -123,7 +123,7 @@ flowchart LR
 | `evaluation` | Datasets, runners, metrics, reports |
 | `jobs` | Postgres-backed job queue and workers |
 | `llm` | **The only module that talks to Spring AI.** Handles model selection, call logging, token and cost accounting, timeouts, the circuit breaker and rate limiter, and the budget cap. |
-| `web` | Thymeleaf controllers, views, htmx fragments, and the HTTP side of the webhook endpoint |
+| `web` | Thymeleaf controllers, views, htmx fragments, the read-only JSON API (`/api/**`), and the HTTP side of the webhook endpoint |
 | `shared` | Small cross-cutting utilities (time, IDs, errors, the Resilience4j registries) |
 
 Each module exposes a small public API from its top-level package. Sub-packages named `internal` are private to the module. ArchUnit tests enforce both rules in CI ([ADR-0008](adr/0008-modular-monolith-enforced-boundaries.md)).
@@ -488,6 +488,14 @@ The design is two-stage: cheap retrieval first, an expensive judgement only on a
 
   - **Where the code lives:** the controller is in `web` like every other one. The signature check, the parsing and the queueing are in `ingestion` behind `GitHubWebhooks`.
   - `/webhooks/github` is the one POST that needs neither a session nor a CSRF token. CSRF abuses a signed-in browser's cookies; the webhook trusts no cookie, only the signature.
+
+**Read-only JSON API (P8.9)**
+- Three `GET` endpoints return what the pages show: `/api/issues` (with the issues page's filter), `/api/issues/{number}` and `/api/eval-runs`. They call the same `TriageResults`, `Reviews` and `EvalRuns` methods as the pages, so there is no second source of truth.
+- **Nothing to write:** accepting or correcting a label stays on the pages, behind a reviewer's sign-in and the CSRF token. The API is as public as the pages, and the demo's rate limit covers it too.
+- **No issue text:** the responses are records of their own in `web`. They leave out the issue body and the database ids, and `htmlUrl` points to GitHub.
+- **Errors are Problem Details** (RFC 9457, `application/problem+json`). The advice that renders them applies only to the API's controllers, so a page still gets the app's own error page.
+- **Swagger UI** (springdoc-openapi) at `/swagger-ui.html`, with the description at `/v3/api-docs`, lists the API and the webhook (`springdoc.paths-to-match`). On the demo it lists only the API. Its server is relative, so "Try it out" calls the address the page came from: behind the demo host's proxy the app sees `http`, and the browser would refuse to call that from an `https` page.
+- **The `http/` files** call the API, the webhook (signed in a pre-request script) and the health check from the IntelliJ HTTP client, and check each answer.
 
 **LLM and embeddings**
 - Spring AI `ChatClient` and `EmbeddingModel`, used only inside the `llm` module.

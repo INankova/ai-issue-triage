@@ -58,6 +58,30 @@ $env:TRIAGE_REVIEWER_PASSWORD = "<a password of your choice>"
 
 The password is hashed with BCrypt at startup and never logged. Every review action also needs the CSRF token, which each form carries.
 
+## The JSON API and the `http/` files
+
+A read-only JSON API returns what the pages show. It writes nothing, needs no account, and returns no issue text: each issue links to GitHub instead.
+
+| Request | Returns |
+|---|---|
+| `GET /api/issues?filter=all` | The newest classification of every classified issue, highest number first; `disagreements` or `needs-review` narrow it as on the issues page |
+| `GET /api/issues/{number}` | One issue, with every classification it got and the review decision on the newest |
+| `GET /api/eval-runs` | The newest run of each classifier and model on each dataset, as on the dashboard |
+
+An error answers as a Problem Detail ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457), `application/problem+json`): 404 for an issue that was never classified, 400 for an unknown filter or a number that isn't one.
+
+- **Swagger UI:** http://localhost:8080/swagger-ui.html while the app runs, with the OpenAPI description at `/v3/api-docs`. It lists the API and the webhook. The demo's lists only the API: https://ai-issue-triage-latest.onrender.com/swagger-ui.html.
+- **The `http/` files** are requests for the IntelliJ HTTP client, and each one checks its answer. Open a file, choose an environment from `http-client.env.json`, and run all requests in the file.
+  - `api.http` calls the three requests above and the two errors; `actuator.http` calls the health check. Both work on `local` and on `demo`.
+  - `webhook.http` sends a signed `ping`, which the app only logs, and one with a wrong signature. It works on `local` only, because the demo has no secret. Start the app with `TRIAGE_WEBHOOK_SECRET` set, and put the same value in `http/http-client.private.env.json`, which git ignores: `{"local": {"webhookSecret": "<the same value>"}}`.
+- **Without IntelliJ**, the HTTP client's command-line version runs in Docker. The first run downloads about 150 MB. `-D` lets `localhost` reach the app on this computer from inside the container. Leave out `webhook.http` and the private file to run without a secret, or use `--env demo`.
+
+```powershell
+docker run --rm -v "${PWD}\http:/workdir" jetbrains/intellij-http-client -D --env-file http-client.env.json --private-env-file http-client.private.env.json --env local api.http webhook.http actuator.http
+```
+
+It ends with `9 requests completed, 0 have failed tests`.
+
 ## Receiving GitHub webhooks (optional)
 
 The app takes GitHub `issues` deliveries at `POST /webhooks/github`. It checks their signature, queues a job and answers `202` at once. The job reads the issue from GitHub again and stores it, which starts the pipeline if the text is new: embedding, classification and the duplicate check, with real Ollama calls. Without `TRIAGE_WEBHOOK_SECRET` every delivery is refused with `401`.
