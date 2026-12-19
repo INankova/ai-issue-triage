@@ -343,7 +343,8 @@ pre.body {
 .pair > div + div { border-left: 1px solid var(--line); }
 .key { margin-bottom: 6px; color: var(--faint); font-size: var(--text-xs); }
 .small { margin: 6px 0 0; color: var(--muted); font-size: var(--text-xs); }
-.small .chip { margin: 2px var(--space-1) 0 0; }
+/* A maintainer's label is free text and can be wider than its column, so it wraps, even where it has no space or hyphen. */
+.small .chip { margin: 2px var(--space-1) 0 0; white-space: normal; overflow-wrap: anywhere; }
 /* The confidence as a bar; the inner span's width is the confidence, set in the template. */
 .meter { display: block; height: 5px; margin-top: 10px; overflow: hidden; background: var(--border); border-radius: 3px; }
 .meter > span { display: block; height: 100%; background: var(--model-bar); border-radius: 3px; }
