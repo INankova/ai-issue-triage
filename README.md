@@ -4,7 +4,7 @@
 
 A Spring Boot service that triages GitHub issues for a large open-source project: it classifies them, finds similar earlier issues and drafts replies, and a human reviews every result. Spring Boot's maintainers have labelled thousands of issues, so every number here is **measured** against their labels, not demoed.
 
-**Status:** phases 0–7 are done, and phase 8 (polish and launch) is almost done. Progress is in [docs/ROADMAP.md](docs/ROADMAP.md).
+**Status:** the planned work, phases 0–8, is done. The optional extras in phase 9 are not started. Progress is in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 **Live demo: [ai-issue-triage-latest.onrender.com](https://ai-issue-triage-latest.onrender.com/issues)**. It is read-only and shows results the local model computed earlier, with no model behind it. It runs on a free server that sleeps when nobody visits, so the first page after 15 idle minutes takes about 80 seconds; later pages answer in about a second.
 
